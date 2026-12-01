@@ -1,4 +1,4 @@
-using MFR.Core;
+﻿using MFR.Core;
 using MFR.Core.Net;
 using MFR.Net;
 using UnityEngine;
@@ -29,7 +29,7 @@ namespace MFR.Game
             lp._code = Ui.Text("Code", t, "", 90, Palette.Gold);
             Ui.Place(lp._code.rectTransform, new Vector2(0.5f, 1f), new Vector2(0, -150), new Vector2(1200, 100));
             lp._info = Ui.Text("Info", t, "", 30, new Color(1f, 1f, 1f, 0.75f), TextAnchor.MiddleCenter, FontStyle.Normal);
-            Ui.Place(lp._info.rectTransform, new Vector2(0.5f, 1f), new Vector2(0, -215), new Vector2(1400, 40));
+            Ui.Place(lp._info.rectTransform, new Vector2(0.5f, 1f), new Vector2(0, -255), new Vector2(1400, 40));
 
             for (int i = 0; i < 4; i++)
             {
@@ -44,8 +44,8 @@ namespace MFR.Game
                 lp._slotSub[i] = Ui.Text("Sub", bg.transform, "", 28, new Color(1f, 1f, 1f, 0.8f), TextAnchor.MiddleCenter, FontStyle.Normal);
                 Ui.Place(lp._slotSub[i].rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0, -30), new Vector2(620, 40));
             }
-            Ui.Place(Ui.Text("BlueHead", t, "BLUE", 40, Palette.Blue).rectTransform, new Vector2(0.5f, 0.5f), new Vector2(-360, 150), new Vector2(400, 50));
-            Ui.Place(Ui.Text("RedHead", t, "RED", 40, Palette.Red).rectTransform, new Vector2(0.5f, 0.5f), new Vector2(360, 150), new Vector2(400, 50));
+            Ui.Place(Ui.Text("BlueHead", t, "BLUE", 40, Palette.Blue).rectTransform, new Vector2(0.5f, 0.5f), new Vector2(-360, 128), new Vector2(400, 50));
+            Ui.Place(Ui.Text("RedHead", t, "RED", 40, Palette.Red).rectTransform, new Vector2(0.5f, 0.5f), new Vector2(360, 128), new Vector2(400, 50));
 
             lp._countdown = Ui.Text("Countdown", t, "", 36, Palette.Gold);
             Ui.Place(lp._countdown.rectTransform, new Vector2(0.5f, 0f), new Vector2(0, 230), new Vector2(1200, 50));

@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using MFR.Core;
 using MFR.Core.Progress;
 using UnityEngine;
@@ -82,15 +82,15 @@ namespace MFR.Game
             _rig.position = new Vector3(0f, -300f, 0f);
             var camGo = new GameObject("LockerCamera");
             camGo.transform.SetParent(_rig, false);
-            camGo.transform.localPosition = new Vector3(0f, 1.3f, 4.2f);
-            camGo.transform.localRotation = Quaternion.Euler(8f, 180f, 0f);
+            camGo.transform.localPosition = new Vector3(0f, 1.3f, 6.2f);
+            camGo.transform.localRotation = Quaternion.Euler(-1f, 180f, 0f);
             _cam = camGo.AddComponent<Camera>();
             _cam.clearFlags = CameraClearFlags.SolidColor;
             _cam.backgroundColor = new Color(0.12f, 0.17f, 0.32f, 1f);
             _cam.cullingMask = 1 << PreviewLayer;
             _cam.targetTexture = _rt;
-            _cam.fieldOfView = 34f;
-            var floor = Shapes.MeshObject("Floor", _rig, Shapes.Disc(1.4f), Mat.Lit(new Color(0.3f, 0.35f, 0.5f), 0.4f));
+            _cam.fieldOfView = 28f;
+            var floor = Shapes.MeshObject("Floor", _rig, Shapes.Disc(1.4f), Mat.Unlit(new Color(0.22f, 0.3f, 0.5f)));
             floor.layer = PreviewLayer;
             var main = Camera.main;
             if (main != null) main.cullingMask &= ~(1 << PreviewLayer);

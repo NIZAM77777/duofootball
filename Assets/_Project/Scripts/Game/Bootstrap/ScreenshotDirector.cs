@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections;
 using System.IO;
 using UnityEngine;
@@ -31,18 +31,68 @@ namespace MFR.Game
         {
             yield return new WaitForSecondsRealtime(3f);
             Shot("1-menu");
+            yield return new WaitForSecondsRealtime(0.4f);
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-mfrdiag") >= 0)
+            {
+                var urp = UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline as UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset;
+                var lit = GameAssets.Instance.Lit;
+                Debug.Log($"[MFR] diag rp={urp?.name} quality={QualitySettings.GetQualityLevel()} lit={lit?.shader?.name} supported={lit?.shader?.isSupported} " +
+                          $"renderers={FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None).Length} msaa={urp?.msaaSampleCount} shadowDist={urp?.shadowDistance} scale={urp?.renderScale}");
+                yield return new WaitForSecondsRealtime(0.3f);
+                urp.shadowDistance = 0f;
+                yield return new WaitForSecondsRealtime(0.5f);
+                Shot("d1-noshadows");
+                yield return new WaitForSecondsRealtime(0.4f);
+                yield return new WaitForSecondsRealtime(0.3f);
+                urp.msaaSampleCount = 1;
+                yield return new WaitForSecondsRealtime(0.5f);
+                Shot("d2-nomsaa");
+                yield return new WaitForSecondsRealtime(0.4f);
+                yield return new WaitForSecondsRealtime(0.3f);
+                urp.renderScale = 1f;
+                yield return new WaitForSecondsRealtime(0.5f);
+                Shot("d3-scale1");
+                yield return new WaitForSecondsRealtime(0.4f);
+                yield return new WaitForSecondsRealtime(0.3f);
+                Application.Quit();
+                yield break;
+            }
+            yield return new WaitForSecondsRealtime(0.5f);
+            MainMenu.Current?.OpenLocker();
+            yield return new WaitForSecondsRealtime(1.0f);
+            Shot("2a-locker");
+            yield return new WaitForSecondsRealtime(0.4f);
+            MainMenu.Current?.OpenRanked();
+            yield return new WaitForSecondsRealtime(1.0f);
+            Shot("2b-ranked");
+            yield return new WaitForSecondsRealtime(0.4f);
+            MainMenu.Current?.OpenFriends();
+            yield return new WaitForSecondsRealtime(0.5f);
+            Shot("2c-friends");
+            yield return new WaitForSecondsRealtime(0.4f);
+            MainMenu.PrepareOnline();
+            MFR.Net.OnlineSession.Ensure().Host(MFR.Core.Net.MatchMode.Friends, 1);
+            MainMenu.Current?.OpenLobby();
+            yield return new WaitForSecondsRealtime(2.5f);
+            Shot("2d-lobby");
+            yield return new WaitForSecondsRealtime(0.4f);
+            MFR.Net.OnlineSession.Instance?.Leave();
             yield return new WaitForSecondsRealtime(0.5f);
             MainMenu.Current?.OpenPractice();
             yield return new WaitForSecondsRealtime(0.5f);
             Shot("2-practice-setup");
+            yield return new WaitForSecondsRealtime(0.4f);
             PracticeMatchController.OverrideSeconds = 60f;
             SceneFlow.ToPractice();
             yield return new WaitForSecondsRealtime(1.2f);
             Shot("3-countdown");
+            yield return new WaitForSecondsRealtime(0.4f);
             yield return new WaitForSecondsRealtime(5f);
             Shot("4-play");
+            yield return new WaitForSecondsRealtime(0.4f);
             yield return new WaitForSecondsRealtime(4f);
             Shot("5-play");
+            yield return new WaitForSecondsRealtime(0.4f);
             var m = PracticeMatchController.Current;
             if (m != null)
             {
@@ -52,14 +102,18 @@ namespace MFR.Game
             }
             yield return new WaitForSecondsRealtime(0.5f);
             Shot("6-goal");
+            yield return new WaitForSecondsRealtime(0.4f);
             yield return new WaitForSecondsRealtime(1.0f);
             Shot("7-goal-later");
+            yield return new WaitForSecondsRealtime(0.4f);
             m?.Pause.Open();
             yield return new WaitForSecondsRealtime(0.3f);
             Shot("8-pause");
+            yield return new WaitForSecondsRealtime(0.4f);
             m?.Pause.Close();
             yield return new WaitForSecondsRealtime(62f);
             Shot("9-results");
+            yield return new WaitForSecondsRealtime(0.4f);
             yield return new WaitForSecondsRealtime(0.5f);
             Debug.Log($"[MFR] fps≈{1f / Time.smoothDeltaTime:0}");
             Application.Quit();

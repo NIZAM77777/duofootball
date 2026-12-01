@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 using MFR.Core.Net;
 using MFR.Core.Progress;
 using MFR.Net;
@@ -25,24 +25,26 @@ namespace MFR.Game
             Ui.Place(panel.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0, -30), new Vector2(1500, 860));
             var rp = panel.gameObject.AddComponent<RankedPanel>();
             var t = panel.transform;
-            Ui.Place(Ui.Text("Title", t, "RANKED", 72, Color.white).rectTransform, new Vector2(0.25f, 1f), new Vector2(0, -70), new Vector2(700, 90));
+            Ui.Place(Ui.Text("Title", t, "RANKED", 72, Color.white).rectTransform, new Vector2(0.27f, 1f), new Vector2(0, -70), new Vector2(700, 90), new Vector2(0.5f, 1f));
             rp._tier = Ui.Text("Tier", t, "", 110, Palette.Gold);
-            Ui.Place(rp._tier.rectTransform, new Vector2(0.25f, 1f), new Vector2(0, -210), new Vector2(700, 130));
+            Ui.Place(rp._tier.rectTransform, new Vector2(0.27f, 1f), new Vector2(0, -170), new Vector2(700, 130), new Vector2(0.5f, 1f));
             rp._rating = Ui.Text("Rating", t, "", 48, Color.white);
-            Ui.Place(rp._rating.rectTransform, new Vector2(0.25f, 1f), new Vector2(0, -310), new Vector2(700, 60));
+            Ui.Place(rp._rating.rectTransform, new Vector2(0.27f, 1f), new Vector2(0, -305), new Vector2(700, 60), new Vector2(0.5f, 1f));
             var barBack = Ui.Image("BarBack", t, new Color(0f, 0f, 0f, 0.4f), Textures.RoundedSprite());
-            Ui.Place(barBack.rectTransform, new Vector2(0.25f, 1f), new Vector2(0, -380), new Vector2(560, 30));
+            Ui.Place(barBack.rectTransform, new Vector2(0.27f, 1f), new Vector2(0, -385), new Vector2(560, 30), new Vector2(0.5f, 1f));
             rp._bar = Ui.Image("Bar", barBack.transform, Palette.Gold, Textures.RoundedSprite());
             rp._bar.rectTransform.anchorMin = Vector2.zero;
             rp._bar.rectTransform.anchorMax = Vector2.one;
             rp._bar.rectTransform.pivot = new Vector2(0f, 0.5f);
             rp._bar.rectTransform.offsetMin = rp._bar.rectTransform.offsetMax = Vector2.zero;
             rp._next = Ui.Text("Next", t, "", 30, new Color(1f, 1f, 1f, 0.75f), TextAnchor.MiddleCenter, FontStyle.Normal);
-            Ui.Place(rp._next.rectTransform, new Vector2(0.25f, 1f), new Vector2(0, -430), new Vector2(700, 40));
+            Ui.Place(rp._next.rectTransform, new Vector2(0.27f, 1f), new Vector2(0, -425), new Vector2(700, 40), new Vector2(0.5f, 1f));
             rp._record = Ui.Text("Record", t, "", 36, Color.white);
-            Ui.Place(rp._record.rectTransform, new Vector2(0.25f, 1f), new Vector2(0, -500), new Vector2(700, 50));
-            Ui.Place(Ui.Text("Rules", t, "Win +rating, lose −rating. Draws go to golden-goal extra time, then penalties.", 26, new Color(1f, 1f, 1f, 0.6f), TextAnchor.MiddleCenter, FontStyle.Normal).rectTransform,
-                new Vector2(0.25f, 1f), new Vector2(0, -560), new Vector2(720, 40));
+            Ui.Place(rp._record.rectTransform, new Vector2(0.27f, 1f), new Vector2(0, -462), new Vector2(700, 50), new Vector2(0.5f, 1f));
+            var rules = Ui.Text("Rules", t, "Win to gain rating, lose and it drops. Draws go to golden-goal extra time, then penalties.", 24, new Color(1f, 1f, 1f, 0.6f), TextAnchor.MiddleCenter, FontStyle.Normal);
+            rules.horizontalOverflow = HorizontalWrapMode.Wrap;
+            Ui.Place(rules.rectTransform,
+                new Vector2(0.27f, 1f), new Vector2(0, -515), new Vector2(640, 60), new Vector2(0.5f, 1f));
 
             var play = Ui.Button("Play", t, "PLAY RANKED", new Color(0.95f, 0.55f, 0.15f), () =>
             {
@@ -50,12 +52,12 @@ namespace MFR.Game
                 OnlineSession.Ensure().QuickMatch(MatchMode.Ranked);
                 onEnterLobby();
             }, 56);
-            Ui.Place((RectTransform)play.transform, new Vector2(0.25f, 0f), new Vector2(0, 170), new Vector2(560, 130), new Vector2(0.5f, 0f));
+            Ui.Place((RectTransform)play.transform, new Vector2(0.27f, 0f), new Vector2(0, 150), new Vector2(560, 125), new Vector2(0.5f, 0f));
             var back = Ui.Button("Back", t, "BACK", new Color(0.35f, 0.38f, 0.5f), onBack, 44);
-            Ui.Place((RectTransform)back.transform, new Vector2(0.25f, 0f), new Vector2(0, 40), new Vector2(360, 100), new Vector2(0.5f, 0f));
+            Ui.Place((RectTransform)back.transform, new Vector2(0.27f, 0f), new Vector2(0, 40), new Vector2(360, 100), new Vector2(0.5f, 0f));
 
             var boardBg = Ui.Image("Leaderboard", t, new Color(0f, 0f, 0f, 0.3f), Textures.RoundedSprite());
-            Ui.Place(boardBg.rectTransform, new Vector2(0.75f, 0.5f), new Vector2(-20, 0), new Vector2(660, 760));
+            Ui.Place(boardBg.rectTransform, new Vector2(0.75f, 0.5f), new Vector2(-10, 0), new Vector2(660, 760), new Vector2(0.5f, 0.5f));
             Ui.Place(Ui.Text("BoardTitle", boardBg.transform, "LEADERBOARD", 44, Palette.Gold).rectTransform, new Vector2(0.5f, 1f), new Vector2(0, -50), new Vector2(600, 60));
             rp._board = Ui.Text("Rows", boardBg.transform, "Loading…", 32, Color.white, TextAnchor.UpperLeft, FontStyle.Normal, false);
             rp._board.horizontalOverflow = HorizontalWrapMode.Wrap;
@@ -85,7 +87,7 @@ namespace MFR.Game
             }
             else
             {
-                int floor = tier == RankTier.Bronze ? Rating.Floor : NextFloorBelow(p.Rating);
+                int floor = tier == RankTier.Bronze ? Rating.Start - 100 : NextFloorBelow(p.Rating);
                 float f = Mathf.InverseLerp(floor, next, p.Rating);
                 _bar.rectTransform.localScale = new Vector3(Mathf.Max(0.02f, f), 1f, 1f);
                 _next.text = $"{next - p.Rating} to {((RankTier)((int)tier + 1)).ToString().ToUpper()}";

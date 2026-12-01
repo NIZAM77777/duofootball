@@ -109,7 +109,7 @@ namespace MFR.Editor
                 urp.renderScale = mobile ? 0.9f : 1f;
                 var so = new SerializedObject(urp);
                 SetBool(so, "m_MainLightShadowsSupported", true);
-                SetBool(so, "m_SoftShadowsSupported", true);
+                SetBool(so, "m_SoftShadowsSupported", false); // soft-shadow variants went missing in players and blanked every lit object
                 SetBool(so, "m_SupportsHDR", !mobile);
                 var res = so.FindProperty("m_MainLightShadowmapResolution");
                 if (res != null) res.intValue = mobile ? 1024 : 2048;

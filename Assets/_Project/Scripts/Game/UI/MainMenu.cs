@@ -1,4 +1,4 @@
-using MFR.Core;
+﻿using MFR.Core;
 using MFR.Core.Net;
 using MFR.Core.Progress;
 using MFR.Net;
@@ -260,5 +260,6 @@ namespace MFR.Game
         public void OpenLocker() => Show(_locker);
         public void OpenRanked() => Show(_ranked);
         public void OpenFriends() => Show(_friends);
+        public void OpenLobby() => Show(_lobby);
     }
 }

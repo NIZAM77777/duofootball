@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using UnityEngine;
 
 namespace MFR.Game
@@ -24,7 +24,28 @@ namespace MFR.Game
             var lib = Resources.Load<GameObject>("Characters/FootballerParts");
             if (lib == null) return;
             foreach (var mf in lib.GetComponentsInChildren<MeshFilter>(true))
-                if (mf.sharedMesh != null) _meshes[mf.gameObject.name] = mf.sharedMesh;
+                if (mf.sharedMesh != null && Fallback.ContainsKey(mf.gameObject.name))
+                    _meshes[mf.gameObject.name] = Normalize(mf.sharedMesh, Fallback[mf.gameObject.name] == PrimitiveType.Capsule ? 2f : 1f);
+        }
+
+        /// <summary>Re-centres a mesh and scales it so its largest side matches the primitive it replaces.</summary>
+        private static Mesh Normalize(Mesh src, float targetMax)
+        {
+            var b = src.bounds;
+            float max = Mathf.Max(b.size.x, Mathf.Max(b.size.y, b.size.z));
+            if (max < 1e-5f) return src;
+            float k = targetMax / max;
+            var verts = src.vertices;
+            for (int i = 0; i < verts.Length; i++) verts[i] = (verts[i] - b.center) * k;
+            var m = new Mesh { name = src.name + "_unit" };
+            m.indexFormat = src.indexFormat;
+            m.subMeshCount = src.subMeshCount;
+            m.vertices = verts;
+            m.normals = src.normals;
+            m.uv = src.uv;
+            for (int s = 0; s < src.subMeshCount; s++) m.SetTriangles(src.GetTriangles(s), s);
+            m.RecalculateBounds();
+            return m;
         }
 
         public static bool HasLibrary

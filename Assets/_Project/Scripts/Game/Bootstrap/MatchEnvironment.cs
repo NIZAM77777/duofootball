@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 using UnityEngine.Rendering;
 
 namespace MFR.Game
@@ -24,7 +24,7 @@ namespace MFR.Game
             light.type = LightType.Directional;
             light.color = new Color(1f, 0.96f, 0.88f);
             light.intensity = 1.25f;
-            light.shadows = LightShadows.Soft;
+            light.shadows = LightShadows.Hard;
             light.shadowStrength = 0.65f;
             go.transform.rotation = Quaternion.Euler(58f, -30f, 0f);
             return light;
