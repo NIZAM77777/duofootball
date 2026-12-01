@@ -1,4 +1,4 @@
-using MFR.Core;
+﻿using MFR.Core;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -16,7 +16,9 @@ namespace MFR.Game
         public System.Action OnPause;
         public Text WorldScore, WorldClock;
 
-        private Text _blueScore, _redScore, _clock, _countdown, _banner, _bannerSub, _hint;
+        private Text _blueScore, _redScore, _clock, _countdown, _banner, _bannerSub, _hint, _phaseLabel, _penalties, _prompt, _status;
+        /// <summary>Online status line (connection, ping); empty hides it.</summary>
+        public string Status = "";
         private Image _stamina, _staminaBack;
         private RectTransform _bannerRoot;
         private float _bannerTimer, _goTimer;
@@ -61,6 +63,16 @@ namespace MFR.Game
             Ui.Place(_bannerSub.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0, -110), new Vector2(1100, 90));
             _bannerRoot.gameObject.SetActive(false);
 
+            _phaseLabel = Ui.Text("Phase", board.transform, "", 26, Palette.Gold);
+            Ui.Place(_phaseLabel.rectTransform, new Vector2(0.5f, 0f), new Vector2(0, -26), new Vector2(400, 34));
+            _penalties = Ui.Text("Penalties", safe, "", 54, Color.white);
+            Ui.Place(_penalties.rectTransform, new Vector2(0.5f, 1f), new Vector2(0, -210), new Vector2(1100, 70));
+            _prompt = Ui.Text("Prompt", safe, "", 40, Palette.Gold);
+            Ui.Place(_prompt.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0, -170), new Vector2(1400, 60));
+            _status = Ui.Text("Status", safe, "", 28, new Color(1f, 0.85f, 0.5f));
+            Ui.Place(_status.rectTransform, new Vector2(0f, 1f), new Vector2(30, -30), new Vector2(700, 40), new Vector2(0f, 1f));
+            _status.alignment = TextAnchor.UpperLeft;
+
             _hint = Ui.Text("Hint", safe, "", 30, new Color(1f, 1f, 1f, 0.8f));
             Ui.Place(_hint.rectTransform, new Vector2(0.5f, 0f), new Vector2(0, 40), new Vector2(1200, 50));
 
@@ -84,6 +96,12 @@ namespace MFR.Game
             _stamina.rectTransform.anchorMax = new Vector2(1f, 1f);
             _stamina.rectTransform.pivot = new Vector2(0f, 0.5f);
             _stamina.rectTransform.offsetMin = _stamina.rectTransform.offsetMax = Vector2.zero;
+        }
+
+        /// <summary>Online each player keeps one footballer: no SWITCH button.</summary>
+        public void HideSwitch()
+        {
+            if (Input != null && Input.Switch != null) Input.Switch.gameObject.SetActive(false);
         }
 
         public void SetControlsVisible(bool visible)
@@ -157,10 +175,45 @@ namespace MFR.Game
                 _stamina.color = p.Exhausted ? new Color(1f, 0.4f, 0.3f) : new Color(0.4f, 1f, 0.5f);
             }
 
+            UpdateSpecialPhases(sim, id);
+            _status.text = Status ?? "";
+
             bool desktop = !Application.isMobilePlatform;
             _hint.text = desktop && sim.Tick < 50 * 12
                 ? "WASD move · Shift sprint · J pass · hold K shoot · L tackle · Space switch"
                 : "";
+        }
+
+        private void UpdateSpecialPhases(MatchSim sim, int me)
+        {
+            _phaseLabel.text = sim.ExtraState == MatchSim.ExtraTime ? "GOLDEN GOAL" : sim.ExtraState == MatchSim.Penalties ? "PENALTIES" : "";
+            var so = sim.Shootout;
+            if (sim.Phase != MatchPhase.Shootout || so == null)
+            {
+                _penalties.text = "";
+                _prompt.text = "";
+                return;
+            }
+            _countdown.text = "";
+            _penalties.text = $"BLUE {Dots(so.Goals[0], so.Kicks[0])}   {so.Goals[0]} - {so.Goals[1]}   {Dots(so.Goals[1], so.Kicks[1])} RED";
+            string prompt = "";
+            if (so.Stage == ShootoutStage.Aim || so.Stage == ShootoutStage.Setup)
+            {
+                if (so.KickerId == me) prompt = "YOUR PENALTY: aim with the stick, hold SHOOT for power, release to shoot";
+                else if (so.KeeperId == me) prompt = "IN GOAL: push the stick up or down to pick your dive";
+                else prompt = $"{Palette.TeamName(so.KickingTeam)} TO SHOOT";
+            }
+            else if (so.Stage == ShootoutStage.Result) prompt = so.LastScored ? "SCORED!" : "SAVED!";
+            _prompt.text = prompt;
+        }
+
+        /// <summary>Penalty tally: O scored, X missed, - still to take.</summary>
+        private static string Dots(int goals, int kicks)
+        {
+            var sb = new System.Text.StringBuilder();
+            // Scored/missed in kick order isn't tracked; show goals first, then misses, then kicks left.
+            for (int i = 0; i < Mathf.Max(3, kicks); i++) sb.Append(i < goals ? 'O' : i < kicks ? 'X' : '-');
+            return sb.ToString();
         }
     }
 }

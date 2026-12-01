@@ -1,18 +1,24 @@
 using MFR.Core;
+using MFR.Core.Net;
+using MFR.Core.Progress;
+using MFR.Net;
 using UnityEngine;
 using UnityEngine.UI;
 
 namespace MFR.Game
 {
     /// <summary>
-    /// Title screen over a live bot-vs-bot match in the stadium. PRACTICE works offline; the online modes explain
-    /// that they arrive in the next update (no dead buttons); SETTINGS covers sound, music, haptics and graphics.
+    /// Title screen over a live bot-vs-bot match in the stadium: Practice (offline), Quick Match, Play with Friends,
+    /// Ranked, Locker Room and Settings.
     /// </summary>
     public sealed class MainMenu : MonoBehaviour
     {
         public static MainMenu Current { get; private set; }
+        /// <summary>A message to show on arrival (e.g. why an online match ended).</summary>
+        public static string PendingMessage;
 
-        private GameObject _home, _practice, _online, _settings;
+        private GameObject _home, _practice, _settings, _friends, _ranked, _locker, _lobby, _toast;
+        private Text _toastText, _profileText;
         private TickRunner _runner;
         private BotBrain[] _brains;
         private readonly PlayerInput[] _inputs = new PlayerInput[4];
@@ -23,13 +29,60 @@ namespace MFR.Game
             Current = this;
             GameSettings.ApplyGraphics();
             AudioDirector.Ensure().StartMenuAmbience();
+            ProfileStore.SyncFromCloud();
             BuildBackdrop();
             BuildUi();
+
+            var s = OnlineSession.Instance;
+            if (s != null)
+            {
+                s.MatchStarted += OnOnlineMatchStarted;
+                s.Ended += OnOnlineEnded;
+                if (s.Active) Show(_lobby);
+            }
+            if (!string.IsNullOrEmpty(PendingMessage))
+            {
+                Toast(PendingMessage);
+                PendingMessage = null;
+            }
         }
 
         private void OnDestroy()
         {
             if (Current == this) Current = null;
+            var s = OnlineSession.Instance;
+            if (s != null)
+            {
+                s.MatchStarted -= OnOnlineMatchStarted;
+                s.Ended -= OnOnlineEnded;
+            }
+        }
+
+        /// <summary>Copies the local profile into the online session before hosting or joining.</summary>
+        public static void PrepareOnline()
+        {
+            var s = OnlineSession.Ensure();
+            var p = ProfileStore.Current;
+            s.PlayerName = p.Name;
+            s.Token = p.Token;
+            s.Loadout = p.Loadout;
+            s.Rating = p.Rating;
+            if (Current != null)
+            {
+                s.MatchStarted -= Current.OnOnlineMatchStarted;
+                s.MatchStarted += Current.OnOnlineMatchStarted;
+                s.Ended -= Current.OnOnlineEnded;
+                s.Ended += Current.OnOnlineEnded;
+            }
+        }
+
+        private void OnOnlineMatchStarted(MatchSim sim) => SceneFlow.ToOnlineMatch();
+
+        private void OnOnlineEnded(string reason)
+        {
+            if (this == null) return;
+            if (_lobby != null && _lobby.activeSelf) Show(_home);
+            if (!string.IsNullOrEmpty(reason)) Toast(reason);
         }
 
         private void BuildBackdrop()
@@ -44,7 +97,7 @@ namespace MFR.Game
             StadiumBuilder.Build(config, world);
             _runner = gameObject.AddComponent<TickRunner>();
             _runner.Init(sim);
-            for (int i = 0; i < 4; i++) FootballerView.Create(_runner, i, sim.Players[i].Team, 40 + i * 3, world);
+            for (int i = 0; i < 4; i++) FootballerView.Create(_runner, i, sim.Players[i].Team, FootballerView.RandomLoadout(40 + i * 3), world);
             BallView.Create(_runner, world);
             _brains = new BotBrain[4];
             for (int i = 0; i < 4; i++) _brains[i] = new BotBrain(i, DifficultyProfile.For(Difficulty.Normal), 500 + i);
@@ -66,7 +119,6 @@ namespace MFR.Game
             var canvas = Ui.Canvas("Menu", 10);
             var safe = Ui.SafeArea(canvas.transform);
 
-            // Home.
             var home = Ui.Rect("Home", safe);
             Ui.Stretch(home);
             _home = home.gameObject;
@@ -84,39 +136,71 @@ namespace MFR.Game
             var tag = Ui.Text("Tag", title, "2v2 arcade football", 40, new Color(1f, 1f, 1f, 0.85f), TextAnchor.UpperLeft, FontStyle.Italic);
             Ui.Place(tag.rectTransform, new Vector2(0f, 1f), new Vector2(8, -290), new Vector2(1000, 50), new Vector2(0f, 1f));
 
-            var stack = Ui.Rect("Buttons", home);
-            Ui.Place(stack, new Vector2(1f, 0.5f), new Vector2(-110, -30), new Vector2(620, 760), new Vector2(1f, 0.5f));
-            Ui.VStack(stack, 22);
-            Ui.Size(Ui.Button("Practice", stack, "PRACTICE", new Color(0.2f, 0.78f, 0.35f), () => Show(_practice), 58), 150);
-            Ui.Size(Ui.Button("Quick", stack, "QUICK MATCH", new Color(0.2f, 0.5f, 0.95f), () => Show(_online), 46), 112);
-            Ui.Size(Ui.Button("Friends", stack, "PLAY WITH FRIENDS", new Color(0.55f, 0.4f, 0.95f), () => Show(_online), 46), 112);
-            Ui.Size(Ui.Button("Ranked", stack, "RANKED", new Color(0.95f, 0.55f, 0.15f), () => Show(_online), 46), 112);
-            Ui.Size(Ui.Button("Settings", stack, "SETTINGS", new Color(0.35f, 0.38f, 0.5f), () => Show(_settings), 46), 112);
+            var chip = Ui.Panel("Profile", home, new Color(0.07f, 0.1f, 0.2f, 0.75f));
+            Ui.Place(chip.rectTransform, new Vector2(0f, 0f), new Vector2(110, 110), new Vector2(760, 150), new Vector2(0f, 0f));
+            _profileText = Ui.Text("Text", chip.transform, "", 34, Color.white, TextAnchor.MiddleLeft, FontStyle.Bold);
+            Ui.Stretch(_profileText.rectTransform, 24f);
 
-            var ver = Ui.Text("Version", home, $"v{Application.version} · Practice works offline", 26, new Color(1f, 1f, 1f, 0.5f), TextAnchor.LowerLeft, FontStyle.Normal);
+            var stack = Ui.Rect("Buttons", home);
+            Ui.Place(stack, new Vector2(1f, 0.5f), new Vector2(-110, -20), new Vector2(620, 900), new Vector2(1f, 0.5f));
+            Ui.VStack(stack, 18);
+            Ui.Size(Ui.Button("Practice", stack, "PRACTICE", new Color(0.2f, 0.78f, 0.35f), () => Show(_practice), 56), 140);
+            Ui.Size(Ui.Button("Quick", stack, "QUICK MATCH", new Color(0.2f, 0.5f, 0.95f), StartQuickMatch, 44), 104);
+            Ui.Size(Ui.Button("Friends", stack, "PLAY WITH FRIENDS", new Color(0.55f, 0.4f, 0.95f), () => Show(_friends), 44), 104);
+            Ui.Size(Ui.Button("Ranked", stack, "RANKED", new Color(0.95f, 0.55f, 0.15f), () => Show(_ranked), 44), 104);
+            Ui.Size(Ui.Button("Locker", stack, "LOCKER ROOM", new Color(0.15f, 0.65f, 0.7f), () => Show(_locker), 44), 104);
+            Ui.Size(Ui.Button("Settings", stack, "SETTINGS", new Color(0.35f, 0.38f, 0.5f), () => Show(_settings), 44), 104);
+
+            var ver = Ui.Text("Version", home, $"v{Application.version}", 26, new Color(1f, 1f, 1f, 0.5f), TextAnchor.LowerLeft, FontStyle.Normal);
             Ui.Place(ver.rectTransform, new Vector2(0f, 0f), new Vector2(40, 30), new Vector2(900, 40), new Vector2(0f, 0f));
 
             _practice = PracticeSetup.Create(safe, () => Show(_home)).gameObject;
-            _online = BuildOnlinePanel(safe);
+            _friends = FriendsPanel.Create(safe, () => Show(_home), () => Show(_lobby)).gameObject;
+            _ranked = RankedPanel.Create(safe, () => Show(_home), () => Show(_lobby)).gameObject;
+            _locker = LockerRoom.Create(safe, () => Show(_home)).gameObject;
+            _lobby = LobbyPanel.Create(safe, () => Show(_home)).gameObject;
             _settings = BuildSettingsPanel(safe);
+
+            var toast = Ui.Panel("Toast", safe, new Color(0.6f, 0.15f, 0.15f, 0.95f));
+            Ui.Place(toast.rectTransform, new Vector2(0.5f, 1f), new Vector2(0, -30), new Vector2(1300, 100), new Vector2(0.5f, 1f));
+            _toastText = Ui.Text("Text", toast.transform, "", 34, Color.white);
+            _toastText.horizontalOverflow = HorizontalWrapMode.Wrap;
+            Ui.Stretch(_toastText.rectTransform, 16f);
+            _toast = toast.gameObject;
+            _toast.SetActive(false);
             Show(_home);
         }
 
-        private GameObject BuildOnlinePanel(Transform parent)
+        private void StartQuickMatch()
         {
-            var panel = Ui.Panel("Online", parent, Palette.Panel);
-            Ui.Place(panel.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1000, 560));
-            Ui.Place(Ui.Text("Title", panel.transform, "COMING SOON", 80, Palette.Gold).rectTransform, new Vector2(0.5f, 1f), new Vector2(0, -90), new Vector2(900, 100));
-            var body = Ui.Text("Body", panel.transform,
-                "Online play arrives in the next update:\nQuick Match, Play with Friends (room codes) and Ranked.\n\nFor now, sharpen your skills in Practice!",
-                40, Color.white, TextAnchor.MiddleCenter, FontStyle.Normal);
-            Ui.Place(body.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0, 0), new Vector2(900, 240));
-            var row = Ui.Rect("Row", panel.transform);
-            Ui.Place(row, new Vector2(0.5f, 0f), new Vector2(0, 50), new Vector2(760, 120), new Vector2(0.5f, 0f));
-            Ui.HStack(row, 30);
-            Ui.Button("Back", row, "BACK", new Color(0.35f, 0.38f, 0.5f), () => Show(_home), 44);
-            Ui.Button("Practice", row, "GO PRACTISE", new Color(0.2f, 0.78f, 0.35f), () => Show(_practice), 44);
-            return panel.gameObject;
+            PrepareOnline();
+            OnlineSession.Ensure().QuickMatch(MatchMode.Quick);
+            Show(_lobby);
+        }
+
+        private float _toastTimer;
+
+        public void Toast(string message)
+        {
+            if (_toast == null) return;
+            _toastText.text = message;
+            _toast.SetActive(true);
+            _toastTimer = 5f;
+        }
+
+        private void Update()
+        {
+            if (_toastTimer > 0f)
+            {
+                _toastTimer -= Time.unscaledDeltaTime;
+                if (_toastTimer <= 0f) _toast.SetActive(false);
+            }
+            if (_profileText != null)
+            {
+                var p = ProfileStore.Current;
+                _profileText.text = $"{p.Name}\n<size=28>LEVEL {p.Level}  ·  {p.Tier.ToString().ToUpper()} {p.Rating}  ·  {p.Coins} COINS</size>";
+                _profileText.supportRichText = true;
+            }
         }
 
         private GameObject BuildSettingsPanel(Transform parent)
@@ -167,11 +251,14 @@ namespace MFR.Game
 
         private void Show(GameObject panel)
         {
-            foreach (var p in new[] { _home, _practice, _online, _settings })
+            foreach (var p in new[] { _home, _practice, _settings, _friends, _ranked, _locker, _lobby })
                 if (p != null) p.SetActive(p == panel);
         }
 
         /// <summary>For tests and deep links: jump straight to the Practice setup.</summary>
         public void OpenPractice() => Show(_practice);
+        public void OpenLocker() => Show(_locker);
+        public void OpenRanked() => Show(_ranked);
+        public void OpenFriends() => Show(_friends);
     }
 }

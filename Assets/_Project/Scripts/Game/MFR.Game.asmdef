@@ -3,6 +3,7 @@
     "rootNamespace": "MFR.Game",
     "references": [
         "MFR.Core",
+        "MFR.Net",
         "Unity.InputSystem",
         "Unity.TextMeshPro",
         "Unity.RenderPipelines.Universal.Runtime",

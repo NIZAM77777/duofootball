@@ -1,5 +1,6 @@
 using System.Collections;
 using MFR.Core;
+using MFR.Core.Net;
 using UnityEngine;
 
 namespace MFR.Game
@@ -18,9 +19,9 @@ namespace MFR.Game
         public PauseMenu Pause { get; private set; }
         public ResultsScreen Results { get; private set; }
         public ControlSwitcher Switcher { get; private set; }
-        public FootballerView[] Footballers { get; private set; }
-        public BallView BallView { get; private set; }
-        public MatchCamera MatchCam { get; private set; }
+        public FootballerView[] Footballers => _world.Footballers;
+        public BallView BallView => _world.Ball;
+        public MatchCamera MatchCam => _world.Camera;
 
         /// <summary>Overrides for tests: match length and difficulty (otherwise read from GameSettings).</summary>
         public static float? OverrideSeconds;
@@ -29,8 +30,8 @@ namespace MFR.Game
         private const Team Human = Team.Blue;
         private readonly PlayerInput[] _inputs = new PlayerInput[4];
         private BotBrain[] _brains;
-        private FxSpawner _fx;
-        private CrowdAnimator _crowd;
+        private MatchWorld _world;
+        private MatchFeedback _feedback;
 
         private void Awake()
         {
@@ -44,19 +45,13 @@ namespace MFR.Game
             int seed = System.Environment.TickCount;
             var sim = new MatchSim(config, seed);
 
-            MatchEnvironment.Setup();
-            var world = new GameObject("World").transform;
-            var pitch = PitchBuilder.Build(config, world);
-            var stadium = StadiumBuilder.Build(config, world);
-            _crowd = stadium.Crowd;
-
             Runner = gameObject.AddComponent<TickRunner>();
             Runner.Init(sim);
 
-            Footballers = new FootballerView[4];
-            for (int i = 0; i < 4; i++)
-                Footballers[i] = FootballerView.Create(Runner, i, sim.Players[i].Team, seed + i * 7, world);
-            BallView = BallView.Create(Runner, world);
+            var looks = new Loadout[4];
+            looks[0] = ProfileStore.Current.Loadout;
+            for (int i = 1; i < 4; i++) looks[i] = FootballerView.RandomLoadout(seed + i * 7);
+            _world = MatchWorld.Build(config, Runner, looks);
 
             Switcher = new ControlSwitcher(0);
             var opp = DifficultyProfile.For(difficulty);
@@ -65,21 +60,18 @@ namespace MFR.Game
             for (int i = 0; i < 4; i++)
                 _brains[i] = new BotBrain(i, sim.Players[i].Team == Human ? mate : opp, seed * 31 + i);
 
-            MatchCam = MatchCamera.Create();
-            MatchCam.Target = () =>
+            _world.Camera.Target = () =>
             {
                 var p = Runner.PlayerPosition(Switcher.ControlledId);
                 return Vector3.Lerp(p, Runner.BallPosition, 0.5f);
             };
-            MatchCam.Snap();
-
-            _fx = FxSpawner.Create(world);
+            _world.Camera.Snap();
 
             Hud = gameObject.AddComponent<HudController>();
             Hud.Runner = Runner;
             Hud.ControlledId = () => Switcher.ControlledId;
-            Hud.WorldScore = stadium.ScoreboardText;
-            Hud.WorldClock = stadium.ScoreboardClock;
+            Hud.WorldScore = _world.Stadium.ScoreboardText;
+            Hud.WorldClock = _world.Stadium.ScoreboardClock;
             Hud.Build();
 
             Pause = gameObject.AddComponent<PauseMenu>();
@@ -90,16 +82,7 @@ namespace MFR.Game
 
             Results = gameObject.AddComponent<ResultsScreen>();
 
-            var celebration = gameObject.AddComponent<GoalCelebration>();
-            celebration.Runner = Runner;
-            celebration.Camera = MatchCam;
-            celebration.Fx = _fx;
-            celebration.Crowd = _crowd;
-            celebration.Hud = Hud;
-            celebration.NetBlue = pitch.transform.Find("Goal_Blue")?.GetComponent<GoalNet>();
-            celebration.NetRed = pitch.transform.Find("Goal_Red")?.GetComponent<GoalNet>();
-            celebration.Bind();
-
+            _feedback = new MatchFeedback(_world, Runner, id => id == Switcher.ControlledId, t => t == Human);
             Runner.InputProvider = ProvideInputs;
             HookEvents(sim);
         }
@@ -123,76 +106,42 @@ namespace MFR.Game
         private void LateUpdate()
         {
             for (int i = 0; i < Footballers.Length; i++) Footballers[i].Controlled = i == Switcher.ControlledId;
-
-            // Crowd and sound swell when the ball is near a goal.
-            var sim = Runner.Sim;
-            if (sim.Phase == MatchPhase.Playing)
-            {
-                var b = sim.Ball.Position;
-                float nearGoal = Mathf.InverseLerp(12f, 2f, sim.Geometry.HalfLength - Mathf.Abs(b.X));
-                if (nearGoal > 0f)
-                {
-                    _crowd.Excite(nearGoal * 0.6f);
-                    AudioDirector.Instance?.Excite(nearGoal * 0.5f);
-                }
-            }
+            _feedback.Ambience();
         }
-
-        private bool IsHumanPlayer(int id) => id == Switcher.ControlledId;
 
         private void HookEvents(MatchSim sim)
         {
-            sim.KickedBy += (id, kind) =>
+            sim.KickedBy += _feedback.Kick;
+            sim.TackleAttempted += _feedback.TackleAttempt;
+            sim.Tackled += _feedback.Tackle;
+            sim.BallHitPost += _feedback.Post;
+            sim.PhaseChanged += _feedback.Phase;
+            sim.GoalScored += team =>
             {
-                Footballers[id].PlayKick();
-                var ballPos = Runner.BallPosition;
-                var v = sim.Ball.Velocity;
-                float power = Mathf.InverseLerp(sim.Config.PassSpeedMin, sim.Config.ShotSpeedMax, new System.Numerics.Vector2(v.X, v.Z).Length());
-                _fx.KickDust(ballPos, power);
-                if (kind == KickKind.Shot)
-                {
-                    AudioDirector.Instance?.PlayKick(power);
-                    if (IsHumanPlayer(id)) Haptics.Play(Haptics.Strength.Medium);
-                    if (power > 0.6f) MatchCam.Shake(0.12f);
-                }
-                else
-                {
-                    AudioDirector.Instance?.PlayPass();
-                    if (IsHumanPlayer(id)) Haptics.Play(Haptics.Strength.Light);
-                }
-            };
-            sim.TackleAttempted += id => Footballers[id].PlayTackle();
-            sim.Tackled += (tackler, victim) =>
-            {
-                _fx.TackleFlash(Runner.PlayerPosition(victim));
-                AudioDirector.Instance?.PlayTackle();
-                if (IsHumanPlayer(tackler)) Haptics.Play(Haptics.Strength.Heavy);
-                _crowd.Excite(0.5f);
-            };
-            sim.BallHitPost += () =>
-            {
-                AudioDirector.Instance?.PlayPost();
-                MatchCam.Shake(0.45f);
-                _crowd.Excite(0.8f);
-                AudioDirector.Instance?.Excite(0.7f);
-            };
-            sim.PhaseChanged += phase =>
-            {
-                if (phase == MatchPhase.Playing) AudioDirector.Instance?.PlayWhistle();
+                _feedback.Goal(team, Hud);
+                StartCoroutine(SlowMo());
             };
             sim.FullTime += result =>
             {
                 AudioDirector.Instance?.PlayFullTime();
-                StartCoroutine(ShowResultsSoon(result));
+                var reward = ProfileStore.Record(result, Human, false, 0, 0);
+                StartCoroutine(ShowResultsSoon(result, reward));
             };
         }
 
-        private IEnumerator ShowResultsSoon(MatchResult result)
+        private IEnumerator SlowMo()
+        {
+            Runner.TimeScale = 0.3f;
+            yield return new WaitForSecondsRealtime(0.3f);
+            Runner.TimeScale = 1f;
+        }
+
+        private IEnumerator ShowResultsSoon(MatchResult result, MatchReward reward)
         {
             Hud.SetControlsVisible(false);
             Hud.Input?.ResetState();
             yield return new WaitForSecondsRealtime(1.6f);
-            Results.Show(result, Human);
+            Results.Show(result, Human, reward, ResultsScreen.Buttons.Practice);
         }
     }
 }

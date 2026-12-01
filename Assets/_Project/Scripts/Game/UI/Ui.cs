@@ -151,6 +151,23 @@ namespace MFR.Game
             if (t != null) t.text = text;
         }
 
+        public static InputField Input(string name, Transform parent, string placeholder, int fontSize = 48, int characterLimit = 16)
+        {
+            var bg = Image(name, parent, new Color(1f, 1f, 1f, 0.92f), Textures.RoundedSprite(), true);
+            var field = bg.gameObject.AddComponent<InputField>();
+            var text = Text("Text", bg.transform, "", fontSize, Palette.Ink, TextAnchor.MiddleCenter, FontStyle.Bold, false);
+            Stretch(text.rectTransform, 12f);
+            text.supportRichText = false;
+            text.horizontalOverflow = HorizontalWrapMode.Overflow;
+            var ph = Text("Placeholder", bg.transform, placeholder, fontSize, new Color(0.2f, 0.25f, 0.35f, 0.5f), TextAnchor.MiddleCenter, FontStyle.Italic, false);
+            Stretch(ph.rectTransform, 12f);
+            field.textComponent = text;
+            field.placeholder = ph;
+            field.characterLimit = characterLimit;
+            field.lineType = InputField.LineType.SingleLine;
+            return field;
+        }
+
         public static VerticalLayoutGroup VStack(RectTransform rt, float spacing, TextAnchor align = TextAnchor.MiddleCenter)
         {
             var v = rt.gameObject.AddComponent<VerticalLayoutGroup>();

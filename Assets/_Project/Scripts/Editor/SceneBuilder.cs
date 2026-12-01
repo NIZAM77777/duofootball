@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using MFR.Game;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -20,6 +20,7 @@ namespace MFR.Editor
         private const string ResDir = Root + "/Resources";
         public const string MenuScenePath = Root + "/Scenes/MainMenu.unity";
         public const string MatchScenePath = Root + "/Scenes/Match.unity";
+        public const string OnlineScenePath = Root + "/Scenes/OnlineMatch.unity";
 
         [MenuItem("MFR/Build Scenes and Assets")]
         public static void BuildAll()
@@ -147,10 +148,12 @@ namespace MFR.Editor
             Directory.CreateDirectory(Root + "/Scenes");
             MakeScene(MenuScenePath, "MainMenu", go => go.AddComponent<MainMenu>());
             MakeScene(MatchScenePath, "Match", go => go.AddComponent<PracticeMatchController>());
+            MakeScene(OnlineScenePath, "OnlineMatch", go => go.AddComponent<OnlineMatchController>());
             EditorBuildSettings.scenes = new[]
             {
                 new EditorBuildSettingsScene(MenuScenePath, true),
                 new EditorBuildSettingsScene(MatchScenePath, true),
+                new EditorBuildSettingsScene(OnlineScenePath, true),
             };
             if (File.Exists("Assets/Scenes/SampleScene.unity")) AssetDatabase.DeleteAsset("Assets/Scenes/SampleScene.unity");
             if (AssetDatabase.IsValidFolder("Assets/Scenes") && AssetDatabase.FindAssets("", new[] { "Assets/Scenes" }).Length == 0)

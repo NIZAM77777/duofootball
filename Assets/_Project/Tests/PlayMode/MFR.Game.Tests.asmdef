@@ -4,7 +4,9 @@
     "references": [
         "UnityEngine.TestRunner",
         "MFR.Core",
-        "MFR.Game"
+        "MFR.Game",
+        "MFR.Net",
+        "Unity.Netcode.Runtime"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

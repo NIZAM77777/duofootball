@@ -31,6 +31,21 @@ namespace MFR.Game
             new Color(0.95f, 0.8f, 0.35f), new Color(0.75f, 0.2f, 0.1f), new Color(0.05f, 0.05f, 0.05f),
         };
 
+        /// <summary>Hair colours in CosmeticCatalog order.</summary>
+        public static readonly Color[] HairColors =
+        {
+            new Color(0.12f, 0.08f, 0.05f), new Color(0.55f, 0.32f, 0.12f), new Color(0.95f, 0.8f, 0.35f),
+            new Color(0.75f, 0.2f, 0.1f), new Color(0.05f, 0.05f, 0.05f), new Color(0.15f, 0.55f, 1f),
+            new Color(1f, 0.45f, 0.75f), new Color(0.92f, 0.92f, 0.95f),
+        };
+
+        /// <summary>Boot colours in CosmeticCatalog order.</summary>
+        public static readonly Color[] Boots =
+        {
+            new Color(0.08f, 0.1f, 0.18f), Color.white, new Color(0.6f, 1f, 0.15f),
+            new Color(1f, 0.3f, 0.65f), new Color(0.55f, 0.85f, 1f), new Color(1f, 0.78f, 0.2f),
+        };
+
         public static Color TeamColor(Team t) => t == Team.Blue ? Blue : Red;
         public static Color TeamDark(Team t) => t == Team.Blue ? BlueDark : RedDark;
         public static string TeamName(Team t) => t == Team.Blue ? "BLUE" : "RED";

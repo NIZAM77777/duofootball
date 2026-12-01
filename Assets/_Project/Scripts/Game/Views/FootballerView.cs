@@ -1,17 +1,20 @@
 using MFR.Core;
+using MFR.Core.Net;
 using UnityEngine;
 
 namespace MFR.Game
 {
     /// <summary>
-    /// A stylised low-poly footballer (big head, team kit, boots, hair variants, four skin tones) assembled from
-    /// primitives and animated procedurally from the sim state: run, sprint, kick, tackle, stunned and celebrate.
+    /// A stylised cartoon footballer: big head, team kit with a pattern, boots, hair, skin tone and an accessory,
+    /// all chosen by a Loadout. Body parts come from the Blender-made part library when present (BodyParts), and are
+    /// animated procedurally from the sim state: run, sprint, kick, tackle, stunned, celebrate.
     /// </summary>
     public sealed class FootballerView : MonoBehaviour
     {
         public int Index { get; private set; }
         public Team Team { get; private set; }
         public bool Controlled { get; set; }
+        public Loadout Loadout { get; private set; }
 
         /// <summary>Cartoon footballers are drawn a bit bigger than their 0.4 m collision radius so they read on phones.</summary>
         public const float VisualScale = 1.3f;
@@ -24,33 +27,49 @@ namespace MFR.Game
         private float _yaw;
         private float _celebrateSeed;
 
-        public static FootballerView Create(IMatchView runner, int index, Team team, int look, Transform parent)
+        public static FootballerView Create(IMatchView runner, int index, Team team, Loadout loadout, Transform parent)
         {
             var go = new GameObject($"Footballer_{index}_{team}");
             go.transform.SetParent(parent, false);
             var v = go.AddComponent<FootballerView>();
-            v.Build(runner, index, team, look);
+            v.Build(runner, index, team, loadout);
             return v;
         }
 
-        private void Build(IMatchView runner, int index, Team team, int look)
+        /// <summary>A varied look for bots: free items only.</summary>
+        public static Loadout RandomLoadout(int seed)
+        {
+            var rng = new System.Random(seed * 977 + 13);
+            return new Loadout
+            {
+                HairStyle = (byte)rng.Next(4),
+                HairColor = (byte)rng.Next(5),
+                Skin = (byte)rng.Next(Palette.Skin.Length),
+                KitPattern = 0,
+                Boots = (byte)rng.Next(2),
+                Accessory = 0,
+            };
+        }
+
+        private void Build(IMatchView runner, int index, Team team, Loadout l)
         {
             _runner = runner;
             Index = index;
             Team = team;
-            _celebrateSeed = look * 1.37f;
-            var rng = new System.Random(look * 977 + 13);
+            Loadout = l = Core.Progress.CosmeticCatalog.Sanitize(l);
+            _celebrateSeed = index * 1.37f + l.HairStyle;
             Color kit = Palette.TeamColor(team);
             Color kitDark = Palette.TeamDark(team);
-            Color skin = Palette.Skin[rng.Next(Palette.Skin.Length)];
-            Color hair = Palette.Hair[rng.Next(Palette.Hair.Length)];
+            Color skin = Palette.Skin[l.Skin % Palette.Skin.Length];
+            Color hair = Palette.HairColors[l.HairColor % Palette.HairColors.Length];
             var mKit = Mat.Lit(kit, 0.35f);
             var mKitDark = Mat.Lit(kitDark, 0.3f);
             var mSkin = Mat.Lit(skin, 0.2f);
             var mHair = Mat.Lit(hair, 0.15f);
-            var mBoot = Mat.Lit(index % 2 == 0 ? Palette.Ink : Color.white, 0.6f);
+            var mBoot = Mat.Lit(Palette.Boots[l.Boots % Palette.Boots.Length], l.Boots == 5 ? 0.9f : 0.6f);
             var mInk = Mat.Lit(Palette.Ink, 0.8f);
             var mSock = Mat.Lit(Color.white, 0.3f);
+            var mGold = Mat.Lit(Palette.Gold, 0.85f);
 
             _body = new GameObject("Body").transform;
             _body.SetParent(transform, false);
@@ -62,9 +81,10 @@ namespace MFR.Game
 
             _legL = Limb(_hips, new Vector3(-0.12f, 0, 0), 0.72f, 0.17f, mSkin, mSock, mBoot, true);
             _legR = Limb(_hips, new Vector3(0.12f, 0, 0), 0.72f, 0.17f, mSkin, mSock, mBoot, true);
-            Shapes.Box(_hips, new Vector3(0, 0.04f, 0), new Vector3(0.44f, 0.24f, 0.3f), mKitDark, "Shorts");
-            Shapes.Primitive(PrimitiveType.Capsule, _hips, new Vector3(0, 0.34f, 0), new Vector3(0.52f, 0.3f, 0.36f), mKit, "Torso");
-            Shapes.Box(_hips, new Vector3(0, 0.4f, -0.17f), new Vector3(0.18f, 0.2f, 0.02f), Mat.Lit(Color.white, 0.2f), "Number");
+            BodyParts.Part("Shorts", _hips, new Vector3(0, 0.04f, 0), new Vector3(0.44f, 0.24f, 0.3f), mKitDark);
+            BodyParts.Part("Torso", _hips, new Vector3(0, 0.34f, 0), new Vector3(0.52f, 0.3f, 0.36f), mKit);
+            KitPattern(l.KitPattern, mKitDark, kit);
+            Shapes.Box(_hips, new Vector3(0, 0.4f, -0.175f), new Vector3(0.18f, 0.2f, 0.02f), Mat.Lit(Color.white, 0.2f), "Number");
 
             _armL = Limb(_hips, new Vector3(-0.31f, 0.52f, 0), 0.5f, 0.13f, mKit, mSkin, mSkin, false);
             _armR = Limb(_hips, new Vector3(0.31f, 0.52f, 0), 0.5f, 0.13f, mKit, mSkin, mSkin, false);
@@ -72,30 +92,12 @@ namespace MFR.Game
             _head = new GameObject("Head").transform;
             _head.SetParent(_hips, false);
             _head.localPosition = new Vector3(0, 0.9f, 0);
-            Shapes.Primitive(PrimitiveType.Sphere, _head, Vector3.zero, Vector3.one * 0.52f, mSkin, "Face");
+            BodyParts.Part("Head", _head, Vector3.zero, Vector3.one * 0.52f, mSkin);
             Shapes.Primitive(PrimitiveType.Sphere, _head, new Vector3(-0.1f, 0.04f, 0.22f), Vector3.one * 0.08f, mInk, "EyeL");
             Shapes.Primitive(PrimitiveType.Sphere, _head, new Vector3(0.1f, 0.04f, 0.22f), Vector3.one * 0.08f, mInk, "EyeR");
             Shapes.Primitive(PrimitiveType.Sphere, _head, new Vector3(0, -0.06f, 0.25f), new Vector3(0.07f, 0.06f, 0.06f), Mat.Lit(skin * 0.9f, 0.2f), "Nose");
-            switch (rng.Next(4))
-            {
-                case 0: // short crop
-                    Shapes.Primitive(PrimitiveType.Sphere, _head, new Vector3(0, 0.1f, -0.03f), new Vector3(0.55f, 0.4f, 0.55f), mHair, "Hair");
-                    break;
-                case 1: // mohawk
-                    Shapes.Box(_head, new Vector3(0, 0.26f, -0.02f), new Vector3(0.1f, 0.16f, 0.44f), mHair, "Hair");
-                    break;
-                case 2: // curls
-                    for (int i = 0; i < 6; i++)
-                    {
-                        float a = i / 6f * Mathf.PI * 2f;
-                        Shapes.Primitive(PrimitiveType.Sphere, _head, new Vector3(Mathf.Cos(a) * 0.16f, 0.2f, Mathf.Sin(a) * 0.16f - 0.03f), Vector3.one * 0.2f, mHair, "Curl");
-                    }
-                    break;
-                default: // headband
-                    Shapes.Primitive(PrimitiveType.Sphere, _head, new Vector3(0, 0.08f, -0.04f), new Vector3(0.54f, 0.42f, 0.54f), mHair, "Hair");
-                    Shapes.Primitive(PrimitiveType.Cylinder, _head, new Vector3(0, 0.1f, 0), new Vector3(0.55f, 0.03f, 0.55f), mKitDark, "Band");
-                    break;
-            }
+            Hair(l.HairStyle, mHair, mKitDark);
+            Accessory(l.Accessory, mInk, mGold, mKitDark);
 
             foreach (var r in GetComponentsInChildren<MeshRenderer>())
             {
@@ -110,16 +112,112 @@ namespace MFR.Game
             _yaw = team == Team.Blue ? 90f : -90f;
         }
 
-        /// <summary>An arm or leg: a pivot with an upper capsule, a lower capsule and an end piece.</summary>
+        private void KitPattern(byte pattern, Material dark, Color kit)
+        {
+            var light = Mat.Lit(Color.Lerp(kit, Color.white, 0.55f), 0.3f);
+            switch (pattern)
+            {
+                case 1: // stripes
+                    for (int i = -1; i <= 1; i++)
+                        Shapes.Box(_hips, new Vector3(i * 0.13f, 0.34f, 0f), new Vector3(0.06f, 0.5f, 0.375f), light, "Stripe");
+                    break;
+                case 2: // hoops
+                    for (int i = 0; i < 2; i++)
+                        Shapes.Primitive(PrimitiveType.Cylinder, _hips, new Vector3(0, 0.25f + i * 0.17f, 0), new Vector3(0.54f, 0.035f, 0.38f), light, "Hoop");
+                    break;
+                case 3: // sash
+                {
+                    var s = Shapes.Box(_hips, new Vector3(0, 0.36f, 0f), new Vector3(0.1f, 0.62f, 0.385f), light, "Sash");
+                    s.transform.localRotation = Quaternion.Euler(0, 0, 38f);
+                    break;
+                }
+                case 4: // halves
+                    Shapes.Box(_hips, new Vector3(0.13f, 0.34f, 0f), new Vector3(0.27f, 0.5f, 0.375f), dark, "Half");
+                    break;
+                case 5: // lightning
+                {
+                    var gold = Mat.Lit(Palette.Gold, 0.7f);
+                    var a = Shapes.Box(_hips, new Vector3(-0.04f, 0.42f, 0.17f), new Vector3(0.05f, 0.2f, 0.03f), gold, "Bolt");
+                    a.transform.localRotation = Quaternion.Euler(0, 0, -25f);
+                    var b = Shapes.Box(_hips, new Vector3(0.04f, 0.26f, 0.17f), new Vector3(0.05f, 0.2f, 0.03f), gold, "Bolt");
+                    b.transform.localRotation = Quaternion.Euler(0, 0, -25f);
+                    Shapes.Box(_hips, new Vector3(0f, 0.34f, 0.17f), new Vector3(0.12f, 0.04f, 0.03f), gold, "Bolt");
+                    break;
+                }
+            }
+        }
+
+        private void Hair(byte style, Material hair, Material band)
+        {
+            switch (style)
+            {
+                case 0: BodyParts.Part("HairCrop", _head, new Vector3(0, 0.1f, -0.03f), new Vector3(0.55f, 0.4f, 0.55f), hair); break;
+                case 1: Shapes.Box(_head, new Vector3(0, 0.26f, -0.02f), new Vector3(0.1f, 0.16f, 0.44f), hair, "Mohawk"); break;
+                case 2:
+                    for (int i = 0; i < 6; i++)
+                    {
+                        float a = i / 6f * Mathf.PI * 2f;
+                        Shapes.Primitive(PrimitiveType.Sphere, _head, new Vector3(Mathf.Cos(a) * 0.16f, 0.2f, Mathf.Sin(a) * 0.16f - 0.03f), Vector3.one * 0.2f, hair, "Curl");
+                    }
+                    break;
+                case 3:
+                    Shapes.Primitive(PrimitiveType.Sphere, _head, new Vector3(0, 0.08f, -0.04f), new Vector3(0.54f, 0.42f, 0.54f), hair, "Mop");
+                    Shapes.Primitive(PrimitiveType.Cylinder, _head, new Vector3(0, 0.1f, 0), new Vector3(0.55f, 0.03f, 0.55f), band, "Band");
+                    break;
+                case 4: // buzz cut
+                    Shapes.Primitive(PrimitiveType.Sphere, _head, new Vector3(0, 0.05f, -0.01f), new Vector3(0.535f, 0.46f, 0.535f), hair, "Buzz");
+                    break;
+                case 5: // spikes
+                    BodyParts.Part("HairSpikes", _head, new Vector3(0, 0.2f, -0.02f), new Vector3(0.5f, 0.3f, 0.5f), hair);
+                    break;
+                case 6: // top knot
+                    Shapes.Primitive(PrimitiveType.Sphere, _head, new Vector3(0, 0.08f, -0.03f), new Vector3(0.54f, 0.4f, 0.54f), hair, "Hair");
+                    Shapes.Primitive(PrimitiveType.Sphere, _head, new Vector3(0, 0.3f, -0.08f), Vector3.one * 0.18f, hair, "Knot");
+                    break;
+                default: // afro
+                    Shapes.Primitive(PrimitiveType.Sphere, _head, new Vector3(0, 0.16f, -0.04f), new Vector3(0.72f, 0.6f, 0.7f), hair, "Afro");
+                    break;
+            }
+        }
+
+        private void Accessory(byte acc, Material ink, Material gold, Material dark)
+        {
+            switch (acc)
+            {
+                case 1: // wristbands
+                    foreach (var arm in new[] { _armL, _armR })
+                        Shapes.Primitive(PrimitiveType.Cylinder, arm, new Vector3(0, -0.4f, 0), new Vector3(0.13f, 0.03f, 0.13f), Mat.Lit(Color.white, 0.3f), "Wristband");
+                    break;
+                case 2: // sports glasses
+                    Shapes.Box(_head, new Vector3(0, 0.05f, 0.245f), new Vector3(0.34f, 0.07f, 0.03f), Mat.Lit(new Color(0.1f, 0.12f, 0.2f), 0.95f), "Glasses");
+                    break;
+                case 3: // captain armband
+                    Shapes.Primitive(PrimitiveType.Cylinder, _armL, new Vector3(0, -0.1f, 0), new Vector3(0.145f, 0.04f, 0.145f), gold, "Armband");
+                    break;
+                case 4: // bandana
+                    Shapes.Primitive(PrimitiveType.Sphere, _head, new Vector3(0, 0.13f, -0.02f), new Vector3(0.56f, 0.36f, 0.56f), dark, "Bandana");
+                    break;
+                case 5: // crown
+                    Shapes.Primitive(PrimitiveType.Cylinder, _head, new Vector3(0, 0.33f, 0), new Vector3(0.3f, 0.06f, 0.3f), gold, "Crown");
+                    for (int i = 0; i < 5; i++)
+                    {
+                        float a = i / 5f * Mathf.PI * 2f;
+                        Shapes.Box(_head, new Vector3(Mathf.Cos(a) * 0.13f, 0.43f, Mathf.Sin(a) * 0.13f), new Vector3(0.05f, 0.1f, 0.05f), gold, "CrownSpike");
+                    }
+                    break;
+            }
+        }
+
+        /// <summary>An arm or leg: a pivot with an upper part, a lower part and a boot or hand.</summary>
         private static Transform Limb(Transform parent, Vector3 pivot, float length, float thickness, Material upper, Material lower, Material end, bool leg)
         {
             var p = new GameObject(leg ? "Leg" : "Arm").transform;
             p.SetParent(parent, false);
             p.localPosition = pivot;
             float half = length * 0.5f;
-            Shapes.Primitive(PrimitiveType.Capsule, p, new Vector3(0, -half * 0.5f, 0), new Vector3(thickness, half * 0.55f, thickness), upper, "Upper");
-            Shapes.Primitive(PrimitiveType.Capsule, p, new Vector3(0, -half * 1.45f, 0), new Vector3(thickness * 0.9f, half * 0.5f, thickness * 0.9f), lower, "Lower");
-            if (leg) Shapes.Box(p, new Vector3(0, -length + 0.02f, 0.06f), new Vector3(0.16f, 0.1f, 0.3f), end, "Boot");
+            BodyParts.Part("Limb", p, new Vector3(0, -half * 0.5f, 0), new Vector3(thickness, half * 0.55f, thickness), upper);
+            BodyParts.Part("Limb", p, new Vector3(0, -half * 1.45f, 0), new Vector3(thickness * 0.9f, half * 0.5f, thickness * 0.9f), lower);
+            if (leg) BodyParts.Part("Boot", p, new Vector3(0, -length + 0.02f, 0.06f), new Vector3(0.16f, 0.1f, 0.3f), end);
             else Shapes.Primitive(PrimitiveType.Sphere, p, new Vector3(0, -length + 0.02f, 0), Vector3.one * 0.12f, end, "Hand");
             return p;
         }
@@ -129,10 +227,20 @@ namespace MFR.Game
 
         private void LateUpdate()
         {
-            if (_runner == null || _runner.Sim == null) return;
+            float dt = Time.deltaTime;
+            if (_runner == null || _runner.Sim == null)
+            {
+                // Locker-room preview: idle bounce and a slow turn.
+                _yaw += dt * 30f;
+                _body.localRotation = Quaternion.Euler(0, _yaw, 0);
+                float idle = Mathf.Sin(Time.time * 2.4f);
+                _hips.localPosition = new Vector3(0, 0.74f + Mathf.Abs(idle) * 0.03f, 0);
+                _armL.localRotation = Quaternion.Euler(idle * 6f, 0, -10f);
+                _armR.localRotation = Quaternion.Euler(-idle * 6f, 0, 10f);
+                return;
+            }
             var sim = _runner.Sim;
             var p = sim.Players[Index];
-            float dt = Time.deltaTime;
             transform.position = _runner.PlayerPosition(Index);
 
             Vector3 facing = new Vector3(p.Facing.X, 0, p.Facing.Y);
@@ -173,6 +281,15 @@ namespace MFR.Game
             {
                 bodyRoll = Mathf.Sin(Time.time * 30f) * 8f;
                 bodyPitch = -10f;
+            }
+
+            // Penalty keeper: a dive to the chosen side once the ball is struck.
+            var so = sim.Shootout;
+            if (sim.Phase == MatchPhase.Shootout && so != null && so.KeeperId == Index && so.Stage >= ShootoutStage.Flight && so.DiveSide != 0)
+            {
+                bodyRoll = -so.DiveSide * 60f * Mathf.Sign(facing.x == 0 ? 1f : -facing.x);
+                bodyY = -0.25f;
+                armL = armR = -160f;
             }
 
             bool celebrate = sim.Phase == MatchPhase.GoalScored && sim.LastGoalTeam == Team;

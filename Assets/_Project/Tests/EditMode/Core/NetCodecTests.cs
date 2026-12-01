@@ -103,7 +103,7 @@ namespace MFR.Core.Tests
             var state = new LobbyStateMessage { RoomCode = "ABCDEF", Mode = MatchMode.Ranked, Minutes = 3, YourSlot = 2 };
             state.Slots[2] = new LobbySlot { Occupied = true, Name = "Kai", Ready = true, Rating = 1040, Loadout = hello.Loadout, Connected = true };
             var s = (LobbyStateMessage)NetCodec.Decode(NetCodec.Encode(state));
-            Assert.That((s.RoomCode, s.Mode, s.Minutes, s.YourSlot), Is.EqualTo(("ABCDEF", MatchMode.Ranked, 3, 2)));
+            Assert.That((s.RoomCode, s.Mode, s.Minutes, s.YourSlot), Is.EqualTo(("ABCDEF", MatchMode.Ranked, (byte)3, (sbyte)2)));
             Assert.That(s.Slots[2].Name, Is.EqualTo("Kai"));
             Assert.That(s.Slots[2].Ready, Is.True);
             Assert.That(s.Slots[0].Occupied, Is.False);
