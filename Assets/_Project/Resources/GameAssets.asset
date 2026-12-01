@@ -1,0 +1,21 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 9f12c1cc72889514f9d8f8821d97fb3f, type: 3}
+  m_Name: GameAssets
+  m_EditorClassIdentifier: MFR.Game::MFR.Game.GameAssets
+  Lit: {fileID: 2100000, guid: 35ff312e2d944a341bbfb46d5e1c44a6, type: 2}
+  LitEmissive: {fileID: 2100000, guid: e45c6cd7f5f8a944cb4c53dcb6362e1d, type: 2}
+  LitInstanced: {fileID: 2100000, guid: f8c11c134fccaf24a9d546f03fd7fba1, type: 2}
+  Unlit: {fileID: 2100000, guid: 3b1539977f369a54aa45e7886fae51d3, type: 2}
+  UnlitTransparent: {fileID: 2100000, guid: 5133d0dc18333cf4f9bd95768149ef7b, type: 2}
+  ParticleAlpha: {fileID: 2100000, guid: 625a93d8111ccf941bdb0773d178a0e2, type: 2}
+  ParticleAdditive: {fileID: 2100000, guid: 19881ddcc2c2fb34e849ecbd77cda378, type: 2}

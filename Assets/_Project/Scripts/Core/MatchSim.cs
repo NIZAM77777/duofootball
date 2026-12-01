@@ -50,6 +50,8 @@ namespace MFR.Core
         public int? LastScorerId { get; private set; }
         public Team? LastGoalTeam { get; private set; }
         public MatchResult Result { get; private set; }
+        /// <summary>Increments every time the footballers are reset to kickoff spots.</summary>
+        public int KickoffCount { get; private set; }
 
         public event Action<Team> GoalScored;
         public event Action Kicked;
@@ -85,6 +87,7 @@ namespace MFR.Core
         private void SetupKickoff(Team kicking)
         {
             KickoffTeam = kicking;
+            KickoffCount++;
             Ball.Place(new Vector3(0f, Config.BallRadius, 0f));
             Possession.Reset();
             for (int i = 0; i < _players.Length; i++)
