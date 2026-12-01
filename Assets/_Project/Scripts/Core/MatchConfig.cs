@@ -1,7 +1,80 @@
 namespace MFR.Core
 {
-    /// <summary>All gameplay tunables. Filled in Task 2.</summary>
+    /// <summary>
+    /// Every gameplay tunable. Values come from the design spec table; sim code reads only from here.
+    /// Units: metres, seconds, m/s, m/s².
+    /// </summary>
     public sealed class MatchConfig
     {
+        // Pitch
+        public float PitchLength = 40f;
+        public float PitchWidth = 26f;
+        public float GoalWidth = 6f;
+        public float GoalHeight = 2.2f;
+        public float GoalDepth = 1.5f;
+        public float PostRadius = 0.1f;
+
+        // Flow
+        public float MatchSeconds = 180f;
+        public float KickoffCountdown = 3f;
+        public float CelebrationSeconds = 3f;
+        public float KickoffDistance = 6f;
+        public float KickoffSideOffset = 4f;
+        public float KickoffTakerDistance = 1f;
+
+        // Footballers
+        public float RunSpeed = 6.5f;
+        public float SprintSpeed = 9.5f;
+        public float SprintStamina = 2.5f;
+        public float StaminaRefill = 4f;
+        public float StaminaDrain = 1f;
+        public float PlayerAccel = 40f;
+        public float PlayerRadius = 0.4f;
+        public float PlayerHeight = 1.8f;
+
+        // Ball
+        public float BallRadius = 0.22f;
+        public float BallRollDecel = 4f;
+        public float WallRestitution = 0.7f;
+        public float GroundRestitution = 0.5f;
+        public float BounceStopSpeed = 0.5f;
+        public float NetRestitution = 0.15f;
+        public float PlayerRestitution = 0.4f;
+        public float Gravity = 9.81f;
+
+        // Actions
+        public float PassSpeedMin = 14f;
+        public float PassSpeedMax = 20f;
+        public float PassNearDistance = 5f;
+        public float PassFarDistance = 25f;
+        public float PassLobSpeedY = 3f;
+        public float PassLaneBlockDistance = 1f;
+        public float ShotSpeedMin = 16f;
+        public float ShotSpeedMax = 30f;
+        public float ShotChargeTime = 0.8f;
+        public float ShotMaxLift = 4f;
+        public float ShotPostMargin = 0.4f;
+
+        // Possession
+        public float ControlRadius = 0.9f;
+        public float DribbleOffset = 0.6f;
+        public float KickLockout = 0.25f;
+        public float PickupMaxHeight = 1.0f;
+        public float InterceptMaxSpeed = 22f;
+        public float TackleReach = 1.6f;
+        public float TackleCooldown = 1f;
+        public float TackleStun = 0.4f;
+        public float MissedTackleStun = 0.3f;
+
+        // Control switching
+        public float SwitchHysteresis = 0.4f;
+        public float SwitchHold = 1.5f;
+
+        // Simulation
+        public float Dt = 0.02f;
+
+        public static MatchConfig Default => new MatchConfig();
+
+        public MatchConfig Clone() => (MatchConfig)MemberwiseClone();
     }
 }
