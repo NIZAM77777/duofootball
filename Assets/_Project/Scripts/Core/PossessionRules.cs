@@ -1,0 +1,165 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+
+namespace MFR.Core
+{
+    /// <summary>
+    /// Who has the ball. A loose, low, not-too-fast ball within control radius is taken by the closest eligible
+    /// footballer (ties go to the lower index). The owner's ball sits in front of their feet. Fast balls bounce
+    /// off bodies instead of being caught.
+    /// </summary>
+    public sealed class PossessionRules
+    {
+        public int? OwnerId { get; private set; }
+        public int? LastTouchId { get; private set; }
+
+        private readonly List<CircleBody> _solids = new List<CircleBody>(4);
+
+        public void Release() => OwnerId = null;
+
+        /// <summary>Gives the ball to a player directly (kickoff setup, tests).</summary>
+        public void GiveTo(int id)
+        {
+            OwnerId = id;
+            LastTouchId = id;
+        }
+
+        public void Reset()
+        {
+            OwnerId = null;
+            LastTouchId = null;
+        }
+
+        private static bool Eligible(PlayerSim p) => p.KickLockout <= 0f && !p.IsStunned;
+
+        private static bool Catchable(BallSim ball, MatchConfig c)
+        {
+            float flatSpeed = new Vector2(ball.Velocity.X, ball.Velocity.Z).Length();
+            return ball.Position.Y < c.PickupMaxHeight && flatSpeed < c.InterceptMaxSpeed;
+        }
+
+        public void Update(BallSim ball, IReadOnlyList<PlayerSim> players, MatchConfig c, float dt)
+        {
+            if (OwnerId is int id)
+            {
+                var owner = FindPlayer(players, id);
+                if (owner == null || owner.IsStunned) { OwnerId = null; return; }
+                PlaceAtFeet(owner, ball, c);
+                return;
+            }
+
+            if (!Catchable(ball, c)) return;
+            var flat = VecUtil.Flat(ball.Position);
+            PlayerSim best = null;
+            float bestDist = float.MaxValue;
+            for (int i = 0; i < players.Count; i++)
+            {
+                var p = players[i];
+                if (!Eligible(p)) continue;
+                float d = Vector2.Distance(p.Pos, flat);
+                if (d >= c.ControlRadius) continue;
+                if (d < bestDist - 1e-6f || (Math.Abs(d - bestDist) <= 1e-6f && best != null && p.Id < best.Id))
+                {
+                    best = p;
+                    bestDist = d;
+                }
+            }
+            if (best == null) return;
+            OwnerId = best.Id;
+            LastTouchId = best.Id;
+            best.ShootCharge = 0f;
+            PlaceAtFeet(best, ball, c);
+        }
+
+        private static void PlaceAtFeet(PlayerSim owner, BallSim ball, MatchConfig c)
+        {
+            Vector2 at = owner.Pos + owner.Facing * c.DribbleOffset;
+            float halfW = c.PitchWidth * 0.5f - c.BallRadius;
+            float halfL = c.PitchLength * 0.5f - c.BallRadius;
+            at.Y = VecUtil.Clamp(at.Y, -halfW, halfW);
+            // The ball may be carried into the goal mouth (a walk-in goal), but never through a board.
+            bool inMouth = Math.Abs(at.Y) < c.GoalWidth * 0.5f;
+            if (!inMouth) at.X = VecUtil.Clamp(at.X, -halfL, halfL);
+            ball.Position = new Vector3(at.X, c.BallRadius, at.Y);
+            ball.Velocity = new Vector3(owner.Vel.X, 0f, owner.Vel.Y);
+        }
+
+        /// <summary>The footballers the loose ball bounces off: everyone who would not simply take it.</summary>
+        public IReadOnlyList<CircleBody> SolidBodies(BallSim ball, IReadOnlyList<PlayerSim> players, MatchConfig c)
+        {
+            _solids.Clear();
+            bool catchable = Catchable(ball, c);
+            for (int i = 0; i < players.Count; i++)
+            {
+                var p = players[i];
+                if (catchable && Eligible(p)) continue;
+                _solids.Add(new CircleBody(p.Pos, c.PlayerRadius, p.Id));
+            }
+            return _solids;
+        }
+
+        /// <summary>Advances a loose ball; a footballer it bounces off cannot grab it for the kick lockout.</summary>
+        public BallStepResult StepLooseBall(BallSim ball, IReadOnlyList<PlayerSim> players, PitchGeometry g, MatchConfig c, float dt)
+        {
+            var result = ball.Step(dt, g, c, SolidBodies(ball, players, c));
+            if (result.HitPlayerId is int hit)
+            {
+                var p = FindPlayer(players, hit);
+                if (p != null) p.KickLockout = Math.Max(p.KickLockout, c.KickLockout);
+                LastTouchId = hit;
+            }
+            return result;
+        }
+
+        /// <summary>The kicker releases the ball with the given velocity and cannot re-take it for a moment.</summary>
+        public void Kick(PlayerSim kicker, BallSim ball, Vector3 velocity, MatchConfig c)
+        {
+            OwnerId = null;
+            LastTouchId = kicker.Id;
+            kicker.KickLockout = c.KickLockout;
+            kicker.ShootCharge = 0f;
+            ball.Position = new Vector3(ball.Position.X, c.BallRadius, ball.Position.Z);
+            ball.Kick(velocity);
+        }
+
+        /// <summary>
+        /// Attempts a tackle. On cooldown or stunned → nothing. In reach of an opposing carrier → steal and stun them.
+        /// Otherwise a miss that briefly stuns the tackler. Always starts the cooldown when attempted.
+        /// </summary>
+        public bool TryTackle(PlayerSim tackler, IReadOnlyList<PlayerSim> players, BallSim ball, MatchConfig c)
+        {
+            if (tackler.TackleCooldown > 0f || tackler.IsStunned) return false;
+            tackler.TackleCooldown = c.TackleCooldown;
+
+            if (OwnerId is int id && id != tackler.Id)
+            {
+                var victim = FindPlayer(players, id);
+                if (victim != null && victim.Team != tackler.Team &&
+                    Vector2.Distance(victim.Pos, tackler.Pos) <= c.TackleReach)
+                {
+                    victim.StunTimer = c.TackleStun;
+                    victim.Vel = Vector2.Zero;
+                    victim.ShootCharge = 0f;
+                    Vector2 toVictim = victim.Pos - tackler.Pos;
+                    if (toVictim.LengthSquared() > 1e-6f) tackler.Facing = Vector2.Normalize(toVictim);
+                    OwnerId = tackler.Id;
+                    LastTouchId = tackler.Id;
+                    PlaceAtFeet(tackler, ball, c);
+                    return true;
+                }
+            }
+
+            tackler.StunTimer = c.MissedTackleStun;
+            tackler.Vel = Vector2.Zero;
+            return false;
+        }
+
+        private static PlayerSim FindPlayer(IReadOnlyList<PlayerSim> players, int id)
+        {
+            for (int i = 0; i < players.Count; i++)
+                if (players[i].Id == id) return players[i];
+            return null;
+        }
+    }
+}
