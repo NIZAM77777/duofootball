@@ -14,16 +14,16 @@ namespace MFR.Game
         public static PracticeSetup Create(Transform parent, System.Action onBack)
         {
             var panel = Ui.Panel("PracticeSetup", parent, Palette.Panel);
-            Ui.Place(panel.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0, -20), new Vector2(1100, 900));
+            Ui.Place(panel.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0, -10), new Vector2(1100, 990));
             var ps = panel.gameObject.AddComponent<PracticeSetup>();
 
             Ui.Place(Ui.Text("Title", panel.transform, "PRACTICE", 84, Color.white).rectTransform, new Vector2(0.5f, 1f), new Vector2(0, -60), new Vector2(900, 100));
             ps._sub = Ui.Text("Sub", panel.transform, "", 34, new Color(1f, 1f, 1f, 0.75f), TextAnchor.MiddleCenter, FontStyle.Normal);
             Ui.Place(ps._sub.rectTransform, new Vector2(0.5f, 1f), new Vector2(0, -130), new Vector2(1000, 50));
 
-            ps._format = Row(panel.transform, "FORMAT", -190, new[] { "1 v 1", "2 v 2" }, i => { GameSettings.TeamSize = i + 1; ps.Refresh(); });
-            ps._difficulty = Row(panel.transform, "OPPONENTS", -380, new[] { "EASY", "NORMAL", "HARD" }, i => { GameSettings.Difficulty = (Difficulty)i; ps.Refresh(); });
-            ps._length = Row(panel.transform, "MATCH LENGTH", -570, new[] { "1 MIN", "3 MIN", "5 MIN" }, i => { GameSettings.MatchMinutes = Minutes[i]; ps.Refresh(); });
+            ps._format = Row(panel.transform, "FORMAT", -200, new[] { "1 v 1", "2 v 2" }, i => { GameSettings.TeamSize = i + 1; ps.Refresh(); });
+            ps._difficulty = Row(panel.transform, "OPPONENTS", -410, new[] { "EASY", "NORMAL", "HARD" }, i => { GameSettings.Difficulty = (Difficulty)i; ps.Refresh(); });
+            ps._length = Row(panel.transform, "MATCH LENGTH", -620, new[] { "1 MIN", "3 MIN", "5 MIN" }, i => { GameSettings.MatchMinutes = Minutes[i]; ps.Refresh(); });
 
             var row = Ui.Rect("Actions", panel.transform);
             Ui.Place(row, new Vector2(0.5f, 0f), new Vector2(0, 45), new Vector2(900, 125), new Vector2(0.5f, 0f));
@@ -40,7 +40,7 @@ namespace MFR.Game
         {
             Ui.Place(Ui.Text(label + "Label", parent, label, 36, Palette.Gold).rectTransform, new Vector2(0.5f, 1f), new Vector2(0, y), new Vector2(900, 50));
             var r = Ui.Rect(label, parent);
-            Ui.Place(r, new Vector2(0.5f, 1f), new Vector2(0, y - 105), new Vector2(900, 105));
+            Ui.Place(r, new Vector2(0.5f, 1f), new Vector2(0, y - 92), new Vector2(900, 100));
             Ui.HStack(r, 24);
             var buttons = new Button[options.Length];
             for (int i = 0; i < options.Length; i++)
