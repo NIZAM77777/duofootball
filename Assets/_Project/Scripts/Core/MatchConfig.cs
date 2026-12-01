@@ -38,7 +38,8 @@ namespace MFR.Core
         public float WallRestitution = 0.7f;
         public float GroundRestitution = 0.5f;
         public float BounceStopSpeed = 0.5f;
-        public float NetRestitution = 0.15f;
+        public float NetRestitution = 0.1f;
+        public float NetDrag = 6f;
         public float PlayerRestitution = 0.4f;
         public float Gravity = 9.81f;
 
