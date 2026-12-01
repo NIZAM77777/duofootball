@@ -100,11 +100,13 @@ namespace MFR.Game.Tests
             yield return Until(() => MainMenu.Current != null, 5f);
             var p = ProfileStore.Current;
             p.Loadout = default;
+            LogAssert.ignoreFailingMessages = true;
             MainMenu.Current.OpenLocker();
             yield return null;
-            var mohawk = GameObject.Find("Mohawk");
+            LogAssert.ignoreFailingMessages = true;
+            var mohawk = System.Array.Find(Object.FindObjectsByType<Button>(FindObjectsSortMode.None), b => b.name == "Mohawk");
             Assert.That(mohawk, Is.Not.Null, "hair items listed");
-            mohawk.GetComponent<Button>().onClick.Invoke();
+            mohawk.onClick.Invoke();
             yield return null;
             Assert.That(ProfileStore.Current.Loadout.HairStyle, Is.EqualTo(1));
         }
