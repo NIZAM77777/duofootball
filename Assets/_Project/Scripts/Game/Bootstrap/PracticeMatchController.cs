@@ -26,6 +26,7 @@ namespace MFR.Game
         /// <summary>Overrides for tests: match length and difficulty (otherwise read from GameSettings).</summary>
         public static float? OverrideSeconds;
         public static Difficulty? OverrideDifficulty;
+        public static int? OverrideTeamSize;
 
         private const Team Human = Team.Blue;
         private readonly PlayerInput[] _inputs = new PlayerInput[4];
@@ -43,7 +44,7 @@ namespace MFR.Game
             config.MatchSeconds = OverrideSeconds ?? GameSettings.MatchMinutes * 60f;
             var difficulty = OverrideDifficulty ?? GameSettings.Difficulty;
             int seed = System.Environment.TickCount;
-            var sim = new MatchSim(config, seed);
+            var sim = new MatchSim(config, seed, new MatchOptions { TeamSize = OverrideTeamSize ?? GameSettings.TeamSize });
 
             Runner = gameObject.AddComponent<TickRunner>();
             Runner.Init(sim);
@@ -63,7 +64,7 @@ namespace MFR.Game
             _world.Camera.Target = () =>
             {
                 var p = Runner.PlayerPosition(Switcher.ControlledId);
-                return Vector3.Lerp(p, Runner.BallPosition, 0.5f);
+                return Vector3.Lerp(p, Runner.BallPosition, 0.7f); // broadcast cameras follow the ball
             };
             _world.Camera.Snap();
 
@@ -85,7 +86,7 @@ namespace MFR.Game
             _feedback = new MatchFeedback(_world, Runner, id => id == Switcher.ControlledId, t => t == Human);
             Runner.InputProvider = ProvideInputs;
             HookEvents(sim);
-            if (!OverrideSeconds.HasValue) DuoLinkIntro.ShowOnce(this, Runner, Hud);
+            if (!OverrideSeconds.HasValue && config.LinkEnabled) DuoLinkIntro.ShowOnce(this, Runner, Hud);
         }
 
         private void OnDestroy()

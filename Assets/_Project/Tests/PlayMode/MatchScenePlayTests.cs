@@ -1,4 +1,4 @@
-using System.Collections;
+﻿using System.Collections;
 using System.IO;
 using MFR.Core;
 using NUnit.Framework;
@@ -37,7 +37,22 @@ namespace MFR.Game.Tests
             Application.logMessageReceived -= Capture;
             PracticeMatchController.OverrideSeconds = null;
             PracticeMatchController.OverrideDifficulty = null;
+            PracticeMatchController.OverrideTeamSize = null;
             Assert.That(_ourErrors, Is.Empty, "game code logged errors");
+        }
+
+        [UnityTest]
+        public IEnumerator OneVsOne_Practice_ShowsTwoFootballers_AndPlays()
+        {
+            PracticeMatchController.OverrideTeamSize = 1;
+            yield return LoadMatch();
+            var m = PracticeMatchController.Current;
+            Assert.That(m.Footballers[1].gameObject.activeSelf, Is.False);
+            Assert.That(m.Footballers[3].gameObject.activeSelf, Is.False);
+            Assert.That(m.Footballers[0].gameObject.activeSelf && m.Footballers[2].gameObject.activeSelf, Is.True);
+            yield return WaitReal(4.5f);
+            Assert.That(m.Sim.TimeRemaining, Is.LessThan(180f));
+            Assert.That(m.Switcher.ControlledId, Is.EqualTo(0));
         }
 
         [UnityTest]

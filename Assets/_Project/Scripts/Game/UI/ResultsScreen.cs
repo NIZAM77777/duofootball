@@ -45,7 +45,7 @@ namespace MFR.Game
 
             var s = r.Stats;
             string stats =
-                $"SHOTS  {s.Shots[0]} - {s.Shots[1]}     PASSES  {s.Passes[0]} - {s.Passes[1]}     TACKLES  {s.Tackles[0]} - {s.Tackles[1]}     DUO STRIKES  {s.DuoStrikes[0]} - {s.DuoStrikes[1]}";
+                $"SHOTS  {s.Shots[0]} - {s.Shots[1]}     PASSES  {s.Passes[0]} - {s.Passes[1]}     TACKLES  {s.Tackles[0]} - {s.Tackles[1]}";
             Ui.Place(Ui.Text("Stats", panel.transform, stats, 34, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold, false).rectTransform,
                 new Vector2(0.5f, 0.5f), new Vector2(0, 40), new Vector2(1000, 60));
 

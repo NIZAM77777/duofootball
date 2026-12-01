@@ -101,7 +101,7 @@ namespace MFR.Game
             var v = _runner.Sim.Ball.Velocity;
             float speed = new System.Numerics.Vector2(v.X, v.Z).Length();
             _trail.emitting = speed > 17f && _runner.Sim.Possession.OwnerId == null;
-            UpdateAura();
+            if (_runner.Sim.Config.LinkEnabled) UpdateAura(); else _aura.gameObject.SetActive(false);
             _lastPos = pos;
         }
     }

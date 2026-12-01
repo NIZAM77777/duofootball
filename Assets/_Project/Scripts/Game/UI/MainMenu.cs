@@ -134,7 +134,7 @@ namespace MFR.Game
             var t2 = Ui.Text("Rivals", title, "RIVALS", 170, Palette.Gold, TextAnchor.UpperLeft);
             Ui.Place(t2.rectTransform, new Vector2(0f, 1f), new Vector2(0, -100), new Vector2(1000, 200), new Vector2(0f, 1f));
             t2.GetComponent<Outline>().effectDistance = new Vector2(7, -7);
-            var tag = Ui.Text("Tag", title, "2v2 arcade football · link up with your teammate", 40, new Color(1f, 1f, 1f, 0.85f), TextAnchor.UpperLeft, FontStyle.Italic);
+            var tag = Ui.Text("Tag", title, "1v1 and 2v2 football", 40, new Color(1f, 1f, 1f, 0.85f), TextAnchor.UpperLeft, FontStyle.Italic);
             Ui.Place(tag.rectTransform, new Vector2(0f, 1f), new Vector2(8, -290), new Vector2(1000, 50), new Vector2(0f, 1f));
 
             var chip = Ui.Panel("Profile", home, new Color(0.07f, 0.1f, 0.2f, 0.75f));
@@ -226,14 +226,6 @@ namespace MFR.Game
             }, 44);
             Ui.SetLabel(gfx, $"GRAPHICS: {q[GameSettings.Graphics]}");
             Ui.Size(gfx, 100);
-
-            Button guide = null;
-            guide = Ui.Button("Guide", stack, "SHOW DUO LINK GUIDE AGAIN", new Color(0.25f, 0.28f, 0.4f), () =>
-            {
-                DuoLinkIntro.ResetSeen();
-                Ui.SetLabel(guide, "GUIDE SHOWS IN YOUR NEXT PRACTICE");
-            }, 36);
-            Ui.Size(guide, 90);
 
             var back = Ui.Button("Back", panel.transform, "BACK", new Color(0.35f, 0.38f, 0.5f), () => Show(_home), 44);
             Ui.Place((RectTransform)back.transform, new Vector2(0.5f, 0f), new Vector2(0, 50), new Vector2(400, 110), new Vector2(0.5f, 0f));

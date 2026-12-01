@@ -215,7 +215,9 @@ namespace MFR.Game
             }
 
             UpdateSpecialPhases(sim, id);
-            UpdateLink(sim, dt);
+            if (sim.Config.LinkEnabled) UpdateLink(sim, dt);
+            else foreach (var pip in _pips) pip.enabled = false;
+            if (sim.TeamSize == 1) HideSwitch();
             _status.text = Status ?? "";
 
             bool desktop = !Application.isMobilePlatform;

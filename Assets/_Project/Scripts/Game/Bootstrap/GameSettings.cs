@@ -1,4 +1,4 @@
-using MFR.Core;
+﻿using MFR.Core;
 using UnityEngine;
 
 namespace MFR.Game
@@ -35,6 +35,13 @@ namespace MFR.Game
         {
             get => (Difficulty)PlayerPrefs.GetInt("mfr.difficulty", (int)Difficulty.Normal);
             set { PlayerPrefs.SetInt("mfr.difficulty", (int)value); PlayerPrefs.Save(); }
+        }
+
+        /// <summary>Footballers per side for Practice: 1 (1v1) or 2 (2v2).</summary>
+        public static int TeamSize
+        {
+            get => PlayerPrefs.GetInt("mfr.teamsize", 2) <= 1 ? 1 : 2;
+            set { PlayerPrefs.SetInt("mfr.teamsize", value <= 1 ? 1 : 2); PlayerPrefs.Save(); }
         }
 
         /// <summary>Practice match length in minutes: 1, 3 or 5.</summary>

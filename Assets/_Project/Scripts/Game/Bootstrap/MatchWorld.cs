@@ -31,7 +31,9 @@ namespace MFR.Game
             for (int i = 0; i < 4; i++)
                 w.Footballers[i] = FootballerView.Create(view, i, view.Sim.Players[i].Team, looks[i], w.Root);
             w.Ball = BallView.Create(view, w.Root);
-            w.Links = new[] { LinkBeamView.Create(view, Team.Blue, w.Root), LinkBeamView.Create(view, Team.Red, w.Root) };
+            // The DUO LINK beam only exists when that optional arcade rule is switched on.
+            w.Links = config.LinkEnabled ? new[] { LinkBeamView.Create(view, Team.Blue, w.Root), LinkBeamView.Create(view, Team.Red, w.Root) } : null;
+            for (int i = 0; i < 4; i++) if (!view.Sim.Players[i].Active) w.Footballers[i].gameObject.SetActive(false);
             w.Fx = FxSpawner.Create(w.Root);
             w.Camera = MatchCamera.Create();
             return w;
@@ -90,7 +92,7 @@ namespace MFR.Game
         /// <summary>A pair's DUO LINK soaked up an opponent's ball.</summary>
         public void LinkAbsorb(Team team)
         {
-            _w.Links[(int)team].Flash();
+            if (_w.Links != null) _w.Links[(int)team].Flash();
             AudioDirector.Instance?.PlayLinkAbsorb();
             _w.Fx.TackleFlash(_view.BallPosition - Vector3.up * 0.5f);
             _w.Crowd.Excite(0.5f);

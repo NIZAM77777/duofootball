@@ -15,7 +15,7 @@ namespace MFR.Game
         private readonly Text[] _slotName = new Text[4];
         private readonly Text[] _slotSub = new Text[4];
         private readonly Image[] _slotBg = new Image[4];
-        private Button _switch, _ready, _start, _leave, _share, _copy;
+        private Button _switch, _ready, _start, _leave, _share, _copy, _format;
 
         public static LobbyPanel Create(Transform parent, System.Action onClosed)
         {
@@ -33,6 +33,10 @@ namespace MFR.Game
             Ui.Place((RectTransform)lp._share.transform, new Vector2(1f, 1f), new Vector2(-40, -40), new Vector2(380, 80), new Vector2(1f, 1f));
             lp._copy = Ui.Button("CopyInvite", t, "COPY LINK", new Color(0.3f, 0.35f, 0.5f), lp.CopyInvite, 30);
             Ui.Place((RectTransform)lp._copy.transform, new Vector2(1f, 1f), new Vector2(-40, -130), new Vector2(380, 66), new Vector2(1f, 1f));
+
+            // Friends rooms: the host picks 1v1 or 2v2.
+            lp._format = Ui.Button("Format", t, "FORMAT: 2 v 2", new Color(0.15f, 0.6f, 0.55f), lp.ToggleFormat, 32);
+            Ui.Place((RectTransform)lp._format.transform, new Vector2(0f, 1f), new Vector2(40, -40), new Vector2(380, 80), new Vector2(0f, 1f));
 
             lp._info = Ui.Text("Info", t, "", 30, new Color(1f, 1f, 1f, 0.75f), TextAnchor.MiddleCenter, FontStyle.Normal);
             Ui.Place(lp._info.rectTransform, new Vector2(0.5f, 1f), new Vector2(0, -255), new Vector2(1400, 40));
@@ -92,6 +96,16 @@ namespace MFR.Game
 
         private float _copiedTimer;
 
+        private void ToggleFormat()
+        {
+            var s = OnlineSession.Instance;
+            var st = s?.Client?.LobbyState;
+            if (st == null || !s.IsHost) return;
+            int next = st.TeamSize == 1 ? 2 : 1;
+            s.Client.RequestTeamSize(next);
+            if (next == 1 && s.Server != null && s.Server.Lobby.HumanCount > 2) _status.text = "1 v 1 needs at most one player per team";
+        }
+
         private void SwitchTeam()
         {
             var s = OnlineSession.Instance;
@@ -128,8 +142,10 @@ namespace MFR.Game
             _status.text = s.Busy || !s.Active ? s.Status : (st == null ? s.Status : "");
 
             int me = s.Client != null ? s.Client.MySlot : -1;
+            int size = st != null ? st.TeamSize : 2;
             for (int i = 0; i < 4; i++)
             {
+                _slotBg[i].gameObject.SetActive(size == 2 || i % 2 == 0);
                 var slot = st?.Slots[i];
                 bool human = slot != null && slot.Occupied;
                 _slotName[i].text = human ? slot.Name + (i == me ? "  (YOU)" : "") : "BOT";
@@ -141,6 +157,8 @@ namespace MFR.Game
             }
 
             bool friends = mode == MatchMode.Friends;
+            _format.gameObject.SetActive(friends && s.IsHost && st != null && !st.InMatch);
+            if (st != null) Ui.SetLabel(_format, st.TeamSize == 1 ? "FORMAT: 1 v 1" : "FORMAT: 2 v 2");
             bool canInvite = s.Active && !string.IsNullOrEmpty(s.RoomCodeShown) && mode == MatchMode.Friends;
             _share.gameObject.SetActive(canInvite);
             _copy.gameObject.SetActive(canInvite);

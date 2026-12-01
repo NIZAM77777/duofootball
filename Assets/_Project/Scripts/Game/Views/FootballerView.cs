@@ -1,4 +1,4 @@
-using MFR.Core;
+﻿using MFR.Core;
 using MFR.Core.Net;
 using UnityEngine;
 
@@ -17,15 +17,17 @@ namespace MFR.Game
         public Loadout Loadout { get; private set; }
 
         /// <summary>Cartoon footballers are drawn a bit bigger than their 0.4 m collision radius so they read on phones.</summary>
-        public const float VisualScale = 1.3f;
+        public const float VisualScale = 1.08f;
 
         private IMatchView _runner;
-        private Transform _body, _hips, _legL, _legR, _armL, _armR, _head;
+        private Transform _body, _hips, _legL, _legR, _armL, _armR, _head, _headRoot, _torso;
+        private Transform _kneeL, _kneeR, _elbowL, _elbowR;
         private GameObject _ring;
         private float _stride;
         private float _kickT = -1f, _tackleT = -1f;
         private float _yaw;
         private float _celebrateSeed;
+        private float _settle;
 
         public static FootballerView Create(IMatchView runner, int index, Team team, Loadout loadout, Transform parent)
         {
@@ -77,25 +79,40 @@ namespace MFR.Game
 
             _hips = new GameObject("Hips").transform;
             _hips.SetParent(_body, false);
-            _hips.localPosition = new Vector3(0, 0.74f, 0);
+            _hips.localPosition = new Vector3(0, HipHeight, 0);
 
-            _legL = Limb(_hips, new Vector3(-0.12f, 0, 0), 0.72f, 0.17f, mSkin, mSock, mBoot, true);
-            _legR = Limb(_hips, new Vector3(0.12f, 0, 0), 0.72f, 0.17f, mSkin, mSock, mBoot, true);
-            BodyParts.Part("Shorts", _hips, new Vector3(0, 0.04f, 0), new Vector3(0.44f, 0.24f, 0.3f), mKitDark);
-            BodyParts.Part("Torso", _hips, new Vector3(0, 0.34f, 0), new Vector3(0.52f, 0.3f, 0.36f), mKit);
+            // Athletic proportions: ~1.8 m tall, legs about half the height, a head about 1/7.5 of it.
+            var mSockTeam = Mat.Lit(Color.Lerp(kitDark, Color.white, 0.15f), 0.3f);
+            _legL = Limb(_hips, new Vector3(-0.1f, 0, 0), 0.92f, 0.15f, mSkin, mSockTeam, mBoot, true, out _kneeL);
+            _legR = Limb(_hips, new Vector3(0.1f, 0, 0), 0.92f, 0.15f, mSkin, mSockTeam, mBoot, true, out _kneeR);
+            BodyParts.Part("Shorts", _hips, new Vector3(0, -0.02f, 0), new Vector3(0.38f, 0.26f, 0.24f), mKitDark);
+
+            // Shirt, pattern and number live under one transform scaled from the original design to a slimmer torso.
+            _torso = new GameObject("TorsoRoot").transform;
+            _torso.SetParent(_hips, false);
+            _torso.localScale = new Vector3(0.81f, 0.93f, 0.72f);
+            _torso.localPosition = new Vector3(0f, 0.004f, 0f);
+            BodyParts.Part("Torso", _torso, new Vector3(0, 0.34f, 0), new Vector3(0.52f, 0.3f, 0.36f), mKit);
             KitPattern(l.KitPattern, mKitDark, kit);
-            Shapes.Box(_hips, new Vector3(0, 0.4f, -0.175f), new Vector3(0.18f, 0.2f, 0.02f), Mat.Lit(Color.white, 0.2f), "Number");
+            Shapes.Box(_torso, new Vector3(0, 0.4f, -0.175f), new Vector3(0.18f, 0.2f, 0.02f), Mat.Lit(Color.white, 0.2f), "Number");
 
-            _armL = Limb(_hips, new Vector3(-0.31f, 0.52f, 0), 0.5f, 0.13f, mKit, mSkin, mSkin, false);
-            _armR = Limb(_hips, new Vector3(0.31f, 0.52f, 0), 0.5f, 0.13f, mKit, mSkin, mSkin, false);
+            _armL = Limb(_hips, new Vector3(-0.25f, 0.55f, 0), 0.62f, 0.1f, mKit, mSkin, mSkin, false, out _elbowL);
+            _armR = Limb(_hips, new Vector3(0.25f, 0.55f, 0), 0.62f, 0.1f, mKit, mSkin, mSkin, false, out _elbowR);
+            Shapes.Primitive(PrimitiveType.Cylinder, _hips, new Vector3(0, 0.66f, 0), new Vector3(0.1f, 0.05f, 0.1f), mSkin, "Neck");
 
             _head = new GameObject("Head").transform;
             _head.SetParent(_hips, false);
-            _head.localPosition = new Vector3(0, 0.9f, 0);
-            BodyParts.Part("Head", _head, Vector3.zero, Vector3.one * 0.52f, mSkin);
-            Shapes.Primitive(PrimitiveType.Sphere, _head, new Vector3(-0.1f, 0.04f, 0.22f), Vector3.one * 0.08f, mInk, "EyeL");
-            Shapes.Primitive(PrimitiveType.Sphere, _head, new Vector3(0.1f, 0.04f, 0.22f), Vector3.one * 0.08f, mInk, "EyeR");
-            Shapes.Primitive(PrimitiveType.Sphere, _head, new Vector3(0, -0.06f, 0.25f), new Vector3(0.07f, 0.06f, 0.06f), Mat.Lit(skin * 0.9f, 0.2f), "Nose");
+            _head.localPosition = new Vector3(0, 0.8f, 0);
+            // Head features were designed on a 0.52 m sphere; scale the whole head to a realistic ~0.24 m.
+            _headRoot = new GameObject("HeadRoot").transform;
+            _headRoot.SetParent(_head, false);
+            _headRoot.localScale = Vector3.one * 0.47f;
+            BodyParts.Part("Head", _headRoot, Vector3.zero, new Vector3(0.5f, 0.54f, 0.52f), mSkin);
+            Shapes.Primitive(PrimitiveType.Sphere, _headRoot, new Vector3(-0.09f, 0.04f, 0.225f), new Vector3(0.06f, 0.045f, 0.04f), mInk, "EyeL");
+            Shapes.Primitive(PrimitiveType.Sphere, _headRoot, new Vector3(0.09f, 0.04f, 0.225f), new Vector3(0.06f, 0.045f, 0.04f), mInk, "EyeR");
+            Shapes.Primitive(PrimitiveType.Sphere, _headRoot, new Vector3(0, -0.04f, 0.25f), new Vector3(0.07f, 0.1f, 0.08f), Mat.Lit(skin * 0.93f, 0.2f), "Nose");
+            Shapes.Primitive(PrimitiveType.Sphere, _headRoot, new Vector3(-0.25f, 0f, 0f), new Vector3(0.06f, 0.12f, 0.1f), mSkin, "EarL");
+            Shapes.Primitive(PrimitiveType.Sphere, _headRoot, new Vector3(0.25f, 0f, 0f), new Vector3(0.06f, 0.12f, 0.1f), mSkin, "EarR");
             Hair(l.HairStyle, mHair, mKitDark);
             Accessory(l.Accessory, mInk, mGold, mKitDark);
 
@@ -119,29 +136,29 @@ namespace MFR.Game
             {
                 case 1: // stripes
                     for (int i = -1; i <= 1; i++)
-                        Shapes.Box(_hips, new Vector3(i * 0.13f, 0.34f, 0f), new Vector3(0.06f, 0.5f, 0.375f), light, "Stripe");
+                        Shapes.Box(_torso, new Vector3(i * 0.13f, 0.34f, 0f), new Vector3(0.06f, 0.5f, 0.375f), light, "Stripe");
                     break;
                 case 2: // hoops
                     for (int i = 0; i < 2; i++)
-                        Shapes.Primitive(PrimitiveType.Cylinder, _hips, new Vector3(0, 0.25f + i * 0.17f, 0), new Vector3(0.54f, 0.035f, 0.38f), light, "Hoop");
+                        Shapes.Primitive(PrimitiveType.Cylinder, _torso, new Vector3(0, 0.25f + i * 0.17f, 0), new Vector3(0.54f, 0.035f, 0.38f), light, "Hoop");
                     break;
                 case 3: // sash
                 {
-                    var s = Shapes.Box(_hips, new Vector3(0, 0.36f, 0f), new Vector3(0.1f, 0.62f, 0.385f), light, "Sash");
+                    var s = Shapes.Box(_torso, new Vector3(0, 0.36f, 0f), new Vector3(0.1f, 0.62f, 0.385f), light, "Sash");
                     s.transform.localRotation = Quaternion.Euler(0, 0, 38f);
                     break;
                 }
                 case 4: // halves
-                    Shapes.Box(_hips, new Vector3(0.13f, 0.34f, 0f), new Vector3(0.27f, 0.5f, 0.375f), dark, "Half");
+                    Shapes.Box(_torso, new Vector3(0.13f, 0.34f, 0f), new Vector3(0.27f, 0.5f, 0.375f), dark, "Half");
                     break;
                 case 5: // lightning
                 {
                     var gold = Mat.Lit(Palette.Gold, 0.7f);
-                    var a = Shapes.Box(_hips, new Vector3(-0.04f, 0.42f, 0.17f), new Vector3(0.05f, 0.2f, 0.03f), gold, "Bolt");
+                    var a = Shapes.Box(_torso, new Vector3(-0.04f, 0.42f, 0.17f), new Vector3(0.05f, 0.2f, 0.03f), gold, "Bolt");
                     a.transform.localRotation = Quaternion.Euler(0, 0, -25f);
-                    var b = Shapes.Box(_hips, new Vector3(0.04f, 0.26f, 0.17f), new Vector3(0.05f, 0.2f, 0.03f), gold, "Bolt");
+                    var b = Shapes.Box(_torso, new Vector3(0.04f, 0.26f, 0.17f), new Vector3(0.05f, 0.2f, 0.03f), gold, "Bolt");
                     b.transform.localRotation = Quaternion.Euler(0, 0, -25f);
-                    Shapes.Box(_hips, new Vector3(0f, 0.34f, 0.17f), new Vector3(0.12f, 0.04f, 0.03f), gold, "Bolt");
+                    Shapes.Box(_torso, new Vector3(0f, 0.34f, 0.17f), new Vector3(0.12f, 0.04f, 0.03f), gold, "Bolt");
                     break;
                 }
             }
@@ -151,31 +168,31 @@ namespace MFR.Game
         {
             switch (style)
             {
-                case 0: BodyParts.Part("HairCrop", _head, new Vector3(0, 0.1f, -0.03f), new Vector3(0.55f, 0.4f, 0.55f), hair); break;
-                case 1: Shapes.Box(_head, new Vector3(0, 0.26f, -0.02f), new Vector3(0.1f, 0.16f, 0.44f), hair, "Mohawk"); break;
+                case 0: BodyParts.Part("HairCrop", _headRoot, new Vector3(0, 0.1f, -0.03f), new Vector3(0.55f, 0.4f, 0.55f), hair); break;
+                case 1: Shapes.Box(_headRoot, new Vector3(0, 0.26f, -0.02f), new Vector3(0.1f, 0.16f, 0.44f), hair, "Mohawk"); break;
                 case 2:
                     for (int i = 0; i < 6; i++)
                     {
                         float a = i / 6f * Mathf.PI * 2f;
-                        Shapes.Primitive(PrimitiveType.Sphere, _head, new Vector3(Mathf.Cos(a) * 0.16f, 0.2f, Mathf.Sin(a) * 0.16f - 0.03f), Vector3.one * 0.2f, hair, "Curl");
+                        Shapes.Primitive(PrimitiveType.Sphere, _headRoot, new Vector3(Mathf.Cos(a) * 0.16f, 0.2f, Mathf.Sin(a) * 0.16f - 0.03f), Vector3.one * 0.2f, hair, "Curl");
                     }
                     break;
                 case 3:
-                    Shapes.Primitive(PrimitiveType.Sphere, _head, new Vector3(0, 0.08f, -0.04f), new Vector3(0.54f, 0.42f, 0.54f), hair, "Mop");
-                    Shapes.Primitive(PrimitiveType.Cylinder, _head, new Vector3(0, 0.1f, 0), new Vector3(0.55f, 0.03f, 0.55f), band, "Band");
+                    Shapes.Primitive(PrimitiveType.Sphere, _headRoot, new Vector3(0, 0.08f, -0.04f), new Vector3(0.54f, 0.42f, 0.54f), hair, "Mop");
+                    Shapes.Primitive(PrimitiveType.Cylinder, _headRoot, new Vector3(0, 0.1f, 0), new Vector3(0.55f, 0.03f, 0.55f), band, "Band");
                     break;
                 case 4: // buzz cut
-                    Shapes.Primitive(PrimitiveType.Sphere, _head, new Vector3(0, 0.05f, -0.01f), new Vector3(0.535f, 0.46f, 0.535f), hair, "Buzz");
+                    Shapes.Primitive(PrimitiveType.Sphere, _headRoot, new Vector3(0, 0.05f, -0.01f), new Vector3(0.535f, 0.46f, 0.535f), hair, "Buzz");
                     break;
                 case 5: // spikes
-                    BodyParts.Part("HairSpikes", _head, new Vector3(0, 0.2f, -0.02f), new Vector3(0.5f, 0.3f, 0.5f), hair);
+                    BodyParts.Part("HairSpikes", _headRoot, new Vector3(0, 0.2f, -0.02f), new Vector3(0.5f, 0.3f, 0.5f), hair);
                     break;
                 case 6: // top knot
-                    Shapes.Primitive(PrimitiveType.Sphere, _head, new Vector3(0, 0.08f, -0.03f), new Vector3(0.54f, 0.4f, 0.54f), hair, "Hair");
-                    Shapes.Primitive(PrimitiveType.Sphere, _head, new Vector3(0, 0.3f, -0.08f), Vector3.one * 0.18f, hair, "Knot");
+                    Shapes.Primitive(PrimitiveType.Sphere, _headRoot, new Vector3(0, 0.08f, -0.03f), new Vector3(0.54f, 0.4f, 0.54f), hair, "Hair");
+                    Shapes.Primitive(PrimitiveType.Sphere, _headRoot, new Vector3(0, 0.3f, -0.08f), Vector3.one * 0.18f, hair, "Knot");
                     break;
                 default: // afro
-                    Shapes.Primitive(PrimitiveType.Sphere, _head, new Vector3(0, 0.16f, -0.04f), new Vector3(0.72f, 0.6f, 0.7f), hair, "Afro");
+                    Shapes.Primitive(PrimitiveType.Sphere, _headRoot, new Vector3(0, 0.16f, -0.04f), new Vector3(0.72f, 0.6f, 0.7f), hair, "Afro");
                     break;
             }
         }
@@ -185,42 +202,48 @@ namespace MFR.Game
             switch (acc)
             {
                 case 1: // wristbands
-                    foreach (var arm in new[] { _armL, _armR })
-                        Shapes.Primitive(PrimitiveType.Cylinder, arm, new Vector3(0, -0.4f, 0), new Vector3(0.13f, 0.03f, 0.13f), Mat.Lit(Color.white, 0.3f), "Wristband");
+                    foreach (var arm in new[] { _elbowL, _elbowR })
+                        Shapes.Primitive(PrimitiveType.Cylinder, arm, new Vector3(0, -0.22f, 0), new Vector3(0.095f, 0.025f, 0.095f), Mat.Lit(Color.white, 0.3f), "Wristband");
                     break;
                 case 2: // sports glasses
-                    Shapes.Box(_head, new Vector3(0, 0.05f, 0.245f), new Vector3(0.34f, 0.07f, 0.03f), Mat.Lit(new Color(0.1f, 0.12f, 0.2f), 0.95f), "Glasses");
+                    Shapes.Box(_headRoot, new Vector3(0, 0.05f, 0.245f), new Vector3(0.34f, 0.07f, 0.03f), Mat.Lit(new Color(0.1f, 0.12f, 0.2f), 0.95f), "Glasses");
                     break;
                 case 3: // captain armband
-                    Shapes.Primitive(PrimitiveType.Cylinder, _armL, new Vector3(0, -0.1f, 0), new Vector3(0.145f, 0.04f, 0.145f), gold, "Armband");
+                    Shapes.Primitive(PrimitiveType.Cylinder, _armL, new Vector3(0, -0.1f, 0), new Vector3(0.11f, 0.035f, 0.11f), gold, "Armband");
                     break;
                 case 4: // bandana
-                    Shapes.Primitive(PrimitiveType.Sphere, _head, new Vector3(0, 0.13f, -0.02f), new Vector3(0.56f, 0.36f, 0.56f), dark, "Bandana");
+                    Shapes.Primitive(PrimitiveType.Sphere, _headRoot, new Vector3(0, 0.13f, -0.02f), new Vector3(0.56f, 0.36f, 0.56f), dark, "Bandana");
                     break;
                 case 5: // crown
-                    Shapes.Primitive(PrimitiveType.Cylinder, _head, new Vector3(0, 0.33f, 0), new Vector3(0.3f, 0.06f, 0.3f), gold, "Crown");
+                    Shapes.Primitive(PrimitiveType.Cylinder, _headRoot, new Vector3(0, 0.33f, 0), new Vector3(0.3f, 0.06f, 0.3f), gold, "Crown");
                     for (int i = 0; i < 5; i++)
                     {
                         float a = i / 5f * Mathf.PI * 2f;
-                        Shapes.Box(_head, new Vector3(Mathf.Cos(a) * 0.13f, 0.43f, Mathf.Sin(a) * 0.13f), new Vector3(0.05f, 0.1f, 0.05f), gold, "CrownSpike");
+                        Shapes.Box(_headRoot, new Vector3(Mathf.Cos(a) * 0.13f, 0.43f, Mathf.Sin(a) * 0.13f), new Vector3(0.05f, 0.1f, 0.05f), gold, "CrownSpike");
                     }
                     break;
             }
         }
 
-        /// <summary>An arm or leg: a pivot with an upper part, a lower part and a boot or hand.</summary>
-        private static Transform Limb(Transform parent, Vector3 pivot, float length, float thickness, Material upper, Material lower, Material end, bool leg)
+        /// <summary>
+        /// An arm or leg with a joint halfway (knee/elbow): pivot → upper part → joint → lower part → boot/hand.
+        /// </summary>
+        private static Transform Limb(Transform parent, Vector3 pivot, float length, float thickness, Material upper, Material lower, Material end, bool leg, out Transform joint)
         {
             var p = new GameObject(leg ? "Leg" : "Arm").transform;
             p.SetParent(parent, false);
             p.localPosition = pivot;
             float half = length * 0.5f;
             BodyParts.Part("Limb", p, new Vector3(0, -half * 0.5f, 0), new Vector3(thickness, half * 0.55f, thickness), upper);
-            BodyParts.Part("Limb", p, new Vector3(0, -half * 1.45f, 0), new Vector3(thickness * 0.9f, half * 0.5f, thickness * 0.9f), lower);
-            if (leg) BodyParts.Part("Boot", p, new Vector3(0, -length + 0.02f, 0.06f), new Vector3(0.16f, 0.1f, 0.3f), end);
-            else Shapes.Primitive(PrimitiveType.Sphere, p, new Vector3(0, -length + 0.02f, 0), Vector3.one * 0.12f, end, "Hand");
+            joint = new GameObject(leg ? "Knee" : "Elbow").transform;
+            joint.SetParent(p, false);
+            joint.localPosition = new Vector3(0, -half, 0);
+            BodyParts.Part("Limb", joint, new Vector3(0, -half * 0.5f, 0), new Vector3(thickness * 0.82f, half * 0.55f, thickness * 0.82f), lower);
+            if (leg) BodyParts.Part("Boot", joint, new Vector3(0, -half + 0.03f, 0.05f), new Vector3(0.11f, 0.08f, 0.27f), end);
+            else Shapes.Primitive(PrimitiveType.Sphere, joint, new Vector3(0, -half + 0.01f, 0), Vector3.one * 0.085f, end, "Hand");
             return p;
         }
+        private const float HipHeight = 0.95f;
 
         public void PlayKick() => _kickT = 0f;
         public void PlayTackle() => _tackleT = 0f;
@@ -234,7 +257,7 @@ namespace MFR.Game
                 _yaw += dt * 30f;
                 _body.localRotation = Quaternion.Euler(0, _yaw, 0);
                 float idle = Mathf.Sin(Time.time * 2.4f);
-                _hips.localPosition = new Vector3(0, 0.74f + Mathf.Abs(idle) * 0.03f, 0);
+                _hips.localPosition = new Vector3(0, HipHeight + Mathf.Abs(idle) * 0.01f, 0);
                 _armL.localRotation = Quaternion.Euler(idle * 6f, 0, -10f);
                 _armR.localRotation = Quaternion.Euler(-idle * 6f, 0, 10f);
                 return;
@@ -251,19 +274,31 @@ namespace MFR.Game
             float speed = p.Vel.Length();
             float run = Mathf.Clamp01(speed / 6.5f);
             float sprint = p.IsSprinting ? 1f : 0f;
-            _stride += dt * speed * 2.1f;
-            float swing = Mathf.Sin(_stride) * run * (38f + sprint * 14f);
-            float lean = run * 8f + sprint * 8f;
-            float bob = Mathf.Abs(Mathf.Cos(_stride)) * run * 0.06f;
-            float legL = swing, legR = -swing, armL = -swing * 0.9f, armR = swing * 0.9f, armSpread = 8f;
-            float bodyY = bob, bodyPitch = lean, bodyRoll = 0f;
+            // A real running stride: ~1.4 strides/s jogging, longer and faster sprinting.
+            _stride += dt * speed * 1.55f;
+            _settle = Mathf.MoveTowards(_settle, run, dt * 3f); // blend gait out over ~0.3 s, never a hard stop
+            float g = _settle;
+            float swing = Mathf.Sin(_stride) * g * (32f + sprint * 16f);
+            float lean = g * 7f + sprint * 7f;
+            float bob = Mathf.Abs(Mathf.Cos(_stride)) * g * 0.045f;
+            float breathe = Mathf.Sin(Time.time * 2.2f + _celebrateSeed) * 0.006f * (1f - g);
+            float legL = swing, legR = -swing, armL = -swing * 0.8f, armR = swing * 0.8f, armSpread = 6f;
+            // Knees bend on the back-swing (recovery), elbows bend more the faster you run.
+            float kneeL = Mathf.Max(0f, Mathf.Sin(_stride + 1.3f)) * g * (55f + sprint * 30f) + 6f;
+            float kneeR = Mathf.Max(0f, Mathf.Sin(_stride + 1.3f + Mathf.PI)) * g * (55f + sprint * 30f) + 6f;
+            float elbow = -(25f + 55f * g + sprint * 15f);
+            float bodyY = bob + breathe, bodyPitch = lean, bodyRoll = Mathf.Sin(_stride) * g * 2f;
 
             if (_kickT >= 0f)
             {
                 _kickT += dt;
                 float k = _kickT / 0.35f;
-                legR = k < 0.4f ? Mathf.Lerp(0, 45f, k / 0.4f) : Mathf.Lerp(45f, -75f, (k - 0.4f) / 0.6f);
-                armL = -35f;
+                // Wind up (knee cocked), strike through with a straight leg, follow through.
+                legR = k < 0.4f ? Mathf.Lerp(0, 50f, k / 0.4f) : Mathf.Lerp(50f, -70f, (k - 0.4f) / 0.6f);
+                kneeR = k < 0.4f ? Mathf.Lerp(10f, 95f, k / 0.4f) : Mathf.Lerp(95f, 5f, Mathf.Clamp01((k - 0.4f) / 0.25f));
+                armL = -40f;
+                armSpread = 30f;
+                bodyPitch = -6f;
                 if (k >= 1f) _kickT = -1f;
             }
             if (_tackleT >= 0f)
@@ -310,10 +345,14 @@ namespace MFR.Game
                 armL = armR = 5f;
             }
 
-            _hips.localPosition = new Vector3(0, 0.74f + bodyY, 0);
+            _hips.localPosition = new Vector3(0, HipHeight + bodyY, 0);
             _hips.localRotation = Quaternion.Euler(bodyPitch, 0, bodyRoll);
             _legL.localRotation = Quaternion.Euler(legL, 0, 0);
             _legR.localRotation = Quaternion.Euler(legR, 0, 0);
+            _kneeL.localRotation = Quaternion.Euler(kneeL, 0, 0);
+            _kneeR.localRotation = Quaternion.Euler(kneeR, 0, 0);
+            _elbowL.localRotation = Quaternion.Euler(elbow, 0, 0);
+            _elbowR.localRotation = Quaternion.Euler(elbow, 0, 0);
             _armL.localRotation = Quaternion.Euler(armL, 0, -armSpread);
             _armR.localRotation = Quaternion.Euler(armR, 0, armSpread);
             _head.localRotation = Quaternion.Euler(-bodyPitch * 0.5f, 0, 0);

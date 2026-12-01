@@ -1,4 +1,4 @@
-using MFR.Core;
+﻿using MFR.Core;
 using UnityEngine;
 
 namespace MFR.Game
@@ -10,8 +10,8 @@ namespace MFR.Game
         public static readonly Color BlueDark = new Color(0.08f, 0.22f, 0.6f);
         public static readonly Color Red = new Color(1f, 0.3f, 0.25f);
         public static readonly Color RedDark = new Color(0.6f, 0.1f, 0.1f);
-        public static readonly Color Grass = new Color(0.33f, 0.72f, 0.3f);
-        public static readonly Color GrassDark = new Color(0.27f, 0.62f, 0.25f);
+        public static readonly Color Grass = new Color(0.27f, 0.56f, 0.22f);
+        public static readonly Color GrassDark = new Color(0.22f, 0.48f, 0.18f);
         public static readonly Color Line = new Color(0.97f, 0.97f, 0.95f);
         public static readonly Color Gold = new Color(1f, 0.82f, 0.2f);
         public static readonly Color Ink = new Color(0.08f, 0.1f, 0.18f);
