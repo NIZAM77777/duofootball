@@ -10,7 +10,9 @@ namespace MFR.Core.Tests
 
         private static MatchSim Playing()
         {
-            var m = new MatchSim(MatchConfig.Default, 1);
+            var c = MatchConfig.Default;
+            c.LinkEnabled = true;
+            var m = new MatchSim(c, 1);
             while (m.Phase == MatchPhase.Countdown) m.Step(Idle);
             return m;
         }
@@ -179,7 +181,9 @@ namespace MFR.Core.Tests
         [Test]
         public void BotsUseTheLink_InAMatch()
         {
-            var m = new MatchSim(MatchConfig.Default, 21);
+            var lc = MatchConfig.Default;
+            lc.LinkEnabled = true;
+            var m = new MatchSim(lc, 21);
             var bots = new BotBrain[4];
             for (int i = 0; i < 4; i++) bots[i] = new BotBrain(i, DifficultyProfile.For(Difficulty.Hard), 40 + i);
             int charges = 0, full = 0, absorbs = 0;

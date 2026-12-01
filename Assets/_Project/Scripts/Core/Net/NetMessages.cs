@@ -14,6 +14,7 @@ namespace MFR.Core.Net
         Input = 6,
         Snapshot = 7,
         Leave = 8,
+        SetTeamSize = 11,
         Kick = 9,
         BackToLobby = 10,
     }
@@ -62,6 +63,7 @@ namespace MFR.Core.Net
         public byte Minutes = 3;
         public sbyte YourSlot = -1;
         public bool InMatch;
+        public byte TeamSize = 2;
         public readonly LobbySlot[] Slots = { new LobbySlot(), new LobbySlot(), new LobbySlot(), new LobbySlot() };
     }
 
@@ -85,6 +87,7 @@ namespace MFR.Core.Net
         public float MatchSeconds = 180f;
         public MatchMode Mode;
         public sbyte YourSlot = -1;
+        public byte TeamSize = 2;
     }
 
     public struct SeqInput
@@ -159,6 +162,13 @@ namespace MFR.Core.Net
     {
         public override MessageType Type => MessageType.Kick;
         public string Reason = "";
+    }
+
+    /// <summary>Host → server (own player only): switch the room between 1v1 and 2v2.</summary>
+    public sealed class SetTeamSizeMessage : NetMessage
+    {
+        public override MessageType Type => MessageType.SetTeamSize;
+        public byte TeamSize = 2;
     }
 
     public sealed class BackToLobbyMessage : NetMessage

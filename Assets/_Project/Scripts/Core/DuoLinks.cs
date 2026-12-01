@@ -50,6 +50,7 @@ namespace MFR.Core
 
         public bool IsActive(Team t, MatchSim m)
         {
+            if (!m.Config.LinkEnabled || m.TeamSize < 2) return false;
             Endpoints(t, m, out var a, out var b);
             float d = Vector2.Distance(a, b);
             return d >= m.Config.LinkMinDistance && d <= m.Config.LinkMaxDistance;

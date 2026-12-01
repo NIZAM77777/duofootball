@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 
 namespace MFR.Core
 {
@@ -27,6 +27,7 @@ namespace MFR.Core
             int a = humanTeam == Team.Blue ? 0 : 2;
             int b = a + 1;
             if (ControlledId != a && ControlledId != b) ControlledId = a;
+            if (!m.Players[b].Active) { ControlledId = a; return; } // 1v1: always the same footballer
             int other = ControlledId == a ? b : a;
 
             if (_holdTimer > 0f) _holdTimer -= dt;

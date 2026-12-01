@@ -148,6 +148,10 @@ namespace MFR.Core.Net
                 case TeamPickMessage t:
                     if (Lobby.PickTeam(conn, t.Team)) BroadcastLobby();
                     break;
+                case SetTeamSizeMessage ts:
+                    // Only the room's host (its in-process player on the first link) may change the format.
+                    if (conn < 1_000_000 && Lobby.SetTeamSize(ts.TeamSize)) BroadcastLobby();
+                    break;
                 case ReadyMessage r:
                     Lobby.SetReady(conn, r.Ready);
                     BroadcastLobby();
@@ -186,7 +190,7 @@ namespace MFR.Core.Net
             _slots[slot].Reset();
             if (Lobby.InMatch && Sim != null)
             {
-                Send(conn, new StartMatchMessage { Seed = _matchSeed, MatchSeconds = MatchSeconds, Mode = Lobby.Mode, YourSlot = (sbyte)slot });
+                Send(conn, new StartMatchMessage { Seed = _matchSeed, MatchSeconds = MatchSeconds, Mode = Lobby.Mode, YourSlot = (sbyte)slot, TeamSize = (byte)Lobby.TeamSize });
                 SendSnapshotTo(conn, slot);
             }
             BroadcastLobby();
@@ -198,7 +202,7 @@ namespace MFR.Core.Net
             var config = MatchConfig.Default;
             config.MatchSeconds = MatchSeconds;
             _matchSeed = _rng.Next();
-            Sim = new MatchSim(config, _matchSeed, new MatchOptions { ResolveDraws = Lobby.Mode == MatchMode.Ranked });
+            Sim = new MatchSim(config, _matchSeed, new MatchOptions { ResolveDraws = Lobby.Mode == MatchMode.Ranked, TeamSize = Lobby.TeamSize });
             _bots = new BotBrain[4];
             for (int i = 0; i < 4; i++) _bots[i] = new BotBrain(i, DifficultyProfile.For(BotDifficulty), _matchSeed + i * 13);
             foreach (var s in _slots) s.Reset();
@@ -211,7 +215,7 @@ namespace MFR.Core.Net
             {
                 var s = Lobby.Slots[i];
                 if (s.Occupied && s.Connected)
-                    Send(s.ConnId, new StartMatchMessage { Seed = _matchSeed, MatchSeconds = MatchSeconds, Mode = Lobby.Mode, YourSlot = (sbyte)i });
+                    Send(s.ConnId, new StartMatchMessage { Seed = _matchSeed, MatchSeconds = MatchSeconds, Mode = Lobby.Mode, YourSlot = (sbyte)i, TeamSize = (byte)Lobby.TeamSize });
             }
             BroadcastLobby();
             MatchStarted?.Invoke(Sim);
@@ -263,7 +267,7 @@ namespace MFR.Core.Net
         private void StepOnce()
         {
             for (int i = 0; i < 4; i++)
-                _inputs[i] = Lobby.IsHuman(i) ? _slots[i].Consume(Sim.Config.Dt) : _bots[i].Think(Sim, Sim.Config.Dt);
+                _inputs[i] = Lobby.IsHuman(i) ? _slots[i].Consume(Sim.Config.Dt) : (Sim.Players[i].Active ? _bots[i].Think(Sim, Sim.Config.Dt) : default);
             Sim.Step(_inputs);
             if (++_sinceSnapshot >= SnapshotEveryTicks)
             {

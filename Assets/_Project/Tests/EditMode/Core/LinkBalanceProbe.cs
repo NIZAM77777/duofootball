@@ -19,7 +19,7 @@ namespace MFR.Core.Tests
         private static string Play(int seed, bool link, Difficulty d)
         {
             var c = MatchConfig.Default;
-            if (!link) c.LinkMinDistance = 999f;
+            c.LinkEnabled = link;
             var m = new MatchSim(c, seed);
             var bots = new BotBrain[4];
             for (int i = 0; i < 4; i++) bots[i] = new BotBrain(i, DifficultyProfile.For(d), seed * 7 + i);

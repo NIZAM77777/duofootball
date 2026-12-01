@@ -56,6 +56,7 @@
         public float ShotChargeTime = 0.8f;
         public float ShotMaxLift = 4f;
         public float ShotPostMargin = 0.4f;
+        public float KnockOnSpeed = 9f;
 
         // Possession
         public float ControlRadius = 0.9f;
@@ -82,7 +83,8 @@
         public float ShootoutFlightSeconds = 2.5f;
         public float ShootoutResultSeconds = 1.5f;
 
-        // DUO LINK (signature rule)
+        // DUO LINK (optional arcade rule; off for the realistic default game)
+        public bool LinkEnabled = false;
         public float LinkMinDistance = 3f;
         public float LinkMaxDistance = 14f;
         public int LinkMaxCharge = 3;

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 
 namespace MFR.Core
 {
@@ -9,6 +9,8 @@ namespace MFR.Core
     {
         /// <summary>Ranked: a draw goes to golden-goal extra time, then a penalty shootout.</summary>
         public bool ResolveDraws;
+        /// <summary>Footballers per side: 2 (2v2, default) or 1 (1v1).</summary>
+        public int TeamSize = 2;
     }
 
     /// <summary>

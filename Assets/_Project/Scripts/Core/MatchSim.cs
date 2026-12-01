@@ -44,6 +44,10 @@ namespace MFR.Core
         public const byte NormalTime = 0, ExtraTime = 1, Penalties = 2;
 
         private readonly PlayerSim[] _players;
+        /// <summary>The footballers actually on the pitch (all four in 2v2, two in 1v1).</summary>
+        private readonly PlayerSim[] _live;
+        public IReadOnlyList<PlayerSim> LivePlayers => _live;
+        public int TeamSize => Options.TeamSize <= 1 ? 1 : 2;
         private int _ticksRemaining;
 
         public IReadOnlyList<PlayerSim> Players => _players;
@@ -94,6 +98,11 @@ namespace MFR.Core
                 new PlayerSim(2, Team.Red, c),
                 new PlayerSim(3, Team.Red, c),
             };
+            // 1v1: the second footballer of each side sits out (kept in the arrays so slot numbers never change).
+            if (Options.TeamSize <= 1) _players[1].Active = _players[3].Active = false;
+            var live = new List<PlayerSim>();
+            foreach (var p in _players) if (p.Active) live.Add(p);
+            _live = live.ToArray();
             _ticksRemaining = (int)Math.Round(c.MatchSeconds / c.Dt);
             SetupKickoff(Team.Blue);
         }
@@ -228,7 +237,14 @@ namespace MFR.Core
                 var p = _players[i];
                 float side = p.Team == Team.Blue ? -1f : 1f;
                 bool first = i % 2 == 0;
-                p.Pos = new Vector2(side * Config.KickoffDistance, first ? -Config.KickoffSideOffset : Config.KickoffSideOffset);
+                if (!p.Active)
+                {
+                    p.Pos = new Vector2(side * 30f, -30f); // off the pitch, never simulated
+                    p.Vel = Vector2.Zero;
+                    continue;
+                }
+                float z = TeamSize == 1 ? 0f : (first ? -Config.KickoffSideOffset : Config.KickoffSideOffset);
+                p.Pos = new Vector2(side * Config.KickoffDistance, z);
                 if (first && p.Team == kicking) p.Pos = new Vector2(side * Config.KickoffTakerDistance, 0f);
                 p.Vel = Vector2.Zero;
                 p.Facing = new Vector2(p.Team.AttackSign(), 0f);
@@ -269,7 +285,7 @@ namespace MFR.Core
                     PhaseTimer -= dt;
                     // Let the ball settle in the net; footballers coast to a stop.
                     Ball.Step(dt, Geometry, Config, Array.Empty<CircleBody>());
-                    for (int i = 0; i < _players.Length; i++) _players[i].Step(default, dt, Config, Geometry);
+                    for (int i = 0; i < _live.Length; i++) _live[i].Step(default, dt, Config, Geometry);
                     if (PhaseTimer <= 1e-5f) SetupKickoff(KickoffTeam);
                     break;
 
@@ -286,29 +302,29 @@ namespace MFR.Core
         {
             _ticksRemaining = Math.Max(0, _ticksRemaining - 1);
 
-            for (int i = 0; i < _players.Length; i++) _players[i].Step(inputs[i], dt, Config, Geometry);
-            for (int i = 0; i < _players.Length; i++)
-                for (int j = i + 1; j < _players.Length; j++)
-                    PlayerSim.Separate(_players[i], _players[j], Config, Geometry);
+            for (int i = 0; i < _live.Length; i++) _live[i].Step(inputs[_live[i].Id], dt, Config, Geometry);
+            for (int i = 0; i < _live.Length; i++)
+                for (int j = i + 1; j < _live.Length; j++)
+                    PlayerSim.Separate(_live[i], _live[j], Config, Geometry);
 
             Links.Tick(dt);
             int? ownerBefore = Possession.OwnerId;
 
             // Put a carried ball at the carrier's feet for this tick before anyone kicks it.
-            if (Possession.OwnerId != null) Possession.Update(Ball, _players, Config, dt);
-            for (int i = 0; i < _players.Length; i++) DoActions(_players[i], inputs[i], dt);
+            if (Possession.OwnerId != null) Possession.Update(Ball, _live, Config, dt);
+            for (int i = 0; i < _live.Length; i++) DoActions(_live[i], inputs[_live[i].Id], dt);
 
-            Possession.Update(Ball, _players, Config, dt);
+            Possession.Update(Ball, _live, Config, dt);
             Team? goalAgainst = null;
             if (Possession.OwnerId == null)
             {
                 var before = VecUtil.Flat(Ball.Position);
-                var r = Possession.StepLooseBall(Ball, _players, Geometry, Config, dt);
+                var r = Possession.StepLooseBall(Ball, _live, Geometry, Config, dt);
                 CheckLinkCrossings(before, VecUtil.Flat(Ball.Position));
                 if (r.HitPost) BallHitPost?.Invoke();
                 if (r.HitWall) BallHitWall?.Invoke();
                 goalAgainst = r.GoalAgainst;
-                if (goalAgainst == null) Possession.Update(Ball, _players, Config, dt);
+                if (goalAgainst == null) Possession.Update(Ball, _live, Config, dt);
             }
             if (goalAgainst == null && Geometry.IsInsideGoalMouth(Ball.Position, out var walkedIn))
                 goalAgainst = walkedIn;
@@ -360,12 +376,17 @@ namespace MFR.Core
             {
                 if (input.PassPressed)
                 {
-                    var targetId = Actions.PickPassTarget(p, _players);
+                    var targetId = Actions.PickPassTarget(p, _live);
                     if (targetId is int t)
                     {
-                        Kick(p, Actions.PassVelocity(p, _players[t], _players, Config), KickKind.Pass);
+                        Kick(p, Actions.PassVelocity(p, _players[t], _live, Config), KickKind.Pass);
                         return;
                     }
+                    // No teammate (1v1): knock the ball on into space and chase it.
+                    var dir = p.Facing;
+                    Kick(p, new Vector3(dir.X * Config.KnockOnSpeed, 0f, dir.Y * Config.KnockOnSpeed), KickKind.Pass);
+                    p.KickLockout = Config.KickLockout * 0.6f;
+                    return;
                 }
                 if (input.ShootHeld)
                 {
@@ -384,7 +405,7 @@ namespace MFR.Core
             {
                 int? victim = Possession.OwnerId;
                 TackleAttempted?.Invoke(p.Id);
-                if (Possession.TryTackle(p, _players, Ball, Config) && victim is int v)
+                if (Possession.TryTackle(p, _live, Ball, Config) && victim is int v)
                 {
                     Stats.Tackles[(int)p.Team]++;
                     Tackled?.Invoke(p.Id, v);
@@ -463,8 +484,9 @@ namespace MFR.Core
             var so = Shootout;
             Team kicking = so.KickingTeam;
             Team keeping = kicking.Other();
-            so.KickerId = Shootout.PlayerFor(kicking, so.Kicks[(int)kicking]);
-            so.KeeperId = Shootout.PlayerFor(keeping, so.Kicks[(int)kicking]);
+            int nth = TeamSize == 1 ? 0 : so.Kicks[(int)kicking];
+            so.KickerId = Shootout.PlayerFor(kicking, nth);
+            so.KeeperId = Shootout.PlayerFor(keeping, nth);
             so.Stage = ShootoutStage.Setup;
             so.StageTimer = Config.ShootoutSetupSeconds;
             so.DiveSide = 0;
@@ -539,9 +561,9 @@ namespace MFR.Core
 
                 case ShootoutStage.Flight:
                 {
-                    var r = Possession.StepLooseBall(Ball, _players, Geometry, Config, dt);
+                    var r = Possession.StepLooseBall(Ball, _live, Geometry, Config, dt);
                     if (r.HitPost) BallHitPost?.Invoke();
-                    Possession.Update(Ball, _players, Config, dt);
+                    Possession.Update(Ball, _live, Config, dt);
                     bool saved = Possession.OwnerId == keeper.Id;
                     bool scored = r.GoalAgainst == keeper.Team;
                     float speed = new Vector2(Ball.Velocity.X, Ball.Velocity.Z).Length();

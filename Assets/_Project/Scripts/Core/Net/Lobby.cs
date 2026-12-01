@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Text;
 
 namespace MFR.Core.Net
@@ -45,6 +45,27 @@ namespace MFR.Core.Net
         public int Minutes;
         public string Code = "";
         public bool InMatch;
+        /// <summary>Footballers per side: 2 (2v2) or 1 (1v1, only slots 0 and 2 are used).</summary>
+        public int TeamSize = 2;
+
+        private bool SlotOpen(int i) => TeamSize >= 2 || i % 2 == 0;
+
+        /// <summary>Switches between 1v1 and 2v2. Refused when it would leave someone without a slot.</summary>
+        public bool SetTeamSize(int size)
+        {
+            size = size <= 1 ? 1 : 2;
+            if (InMatch) return false;
+            if (size == TeamSize) return true;
+            if (size == 1)
+            {
+                // Everyone must fit in slots 0 and 2: at most one human per side.
+                if (HumansOn(Team.Blue) > 1 || HumansOn(Team.Red) > 1) return false;
+                if (Slots[1].Occupied) Swap(0, 1);
+                if (Slots[3].Occupied) Swap(2, 3);
+            }
+            TeamSize = size;
+            return true;
+        }
 
         public Lobby(MatchMode mode, int minutes)
         {
@@ -80,7 +101,7 @@ namespace MFR.Core.Net
         private int FreeSlotOn(Team t)
         {
             int start = t == Team.Blue ? 0 : 2;
-            for (int i = start; i < start + 2; i++) if (!Slots[i].Occupied) return i;
+            for (int i = start; i < start + 2; i++) if (!Slots[i].Occupied && SlotOpen(i)) return i;
             return -1;
         }
 
@@ -177,7 +198,7 @@ namespace MFR.Core.Net
         /// <summary>Copies the room into a message for one viewer.</summary>
         public LobbyStateMessage ToMessage(int forConnId)
         {
-            var m = new LobbyStateMessage { RoomCode = Code, Mode = Mode, Minutes = (byte)Minutes, InMatch = InMatch, YourSlot = (sbyte)SlotOf(forConnId) };
+            var m = new LobbyStateMessage { RoomCode = Code, Mode = Mode, Minutes = (byte)Minutes, InMatch = InMatch, YourSlot = (sbyte)SlotOf(forConnId), TeamSize = (byte)TeamSize };
             for (int i = 0; i < 4; i++)
             {
                 var s = Slots[i];

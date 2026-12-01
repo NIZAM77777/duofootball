@@ -105,6 +105,7 @@ namespace MFR.Core
         private Role DecideRole(MatchSim m, PlayerSim me, int? owner)
         {
             var mate = Teammate(m, me);
+            if (mate == me) return owner != null ? Role.Press : Role.Chase; // 1v1: always go for the ball
             if (owner is int o)
             {
                 var carrier = m.Players[o];
@@ -260,14 +261,14 @@ namespace MFR.Core
         private static PlayerSim Teammate(MatchSim m, PlayerSim me)
         {
             for (int i = 0; i < m.Players.Count; i++)
-                if (m.Players[i].Team == me.Team && m.Players[i].Id != me.Id) return m.Players[i];
+                if (m.Players[i].Active && m.Players[i].Team == me.Team && m.Players[i].Id != me.Id) return m.Players[i];
             return me;
         }
 
         private static PlayerSim FreeOpponent(MatchSim m, PlayerSim me, int carrierId)
         {
             for (int i = 0; i < m.Players.Count; i++)
-                if (m.Players[i].Team != me.Team && m.Players[i].Id != carrierId) return m.Players[i];
+                if (m.Players[i].Active && m.Players[i].Team != me.Team && m.Players[i].Id != carrierId) return m.Players[i];
             return m.Players[carrierId];
         }
 
@@ -278,7 +279,7 @@ namespace MFR.Core
             for (int i = 0; i < m.Players.Count; i++)
             {
                 var p = m.Players[i];
-                if (p.Team == me.Team) continue;
+                if (!p.Active || p.Team == me.Team) continue;
                 float d = Vector2.DistanceSquared(p.Pos, me.Pos);
                 if (d < bestD) { bestD = d; best = p; }
             }
@@ -291,7 +292,7 @@ namespace MFR.Core
             for (int i = 0; i < m.Players.Count; i++)
             {
                 var p = m.Players[i];
-                if (p.Team == team) continue;
+                if (!p.Active || p.Team == team) continue;
                 best = Math.Min(best, Vector2.Distance(p.Pos, pos));
             }
             return best;
@@ -302,7 +303,7 @@ namespace MFR.Core
             for (int i = 0; i < m.Players.Count; i++)
             {
                 var p = m.Players[i];
-                if (p.Team == me.Team) continue;
+                if (!p.Active || p.Team == me.Team) continue;
                 if (VecUtil.DistanceToSegment(p.Pos, from, goal) < LaneClearance) return false;
             }
             return true;

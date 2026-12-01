@@ -61,6 +61,7 @@ namespace MFR.Core.Net
 
         public void PickTeam(Team t) => Send(new TeamPickMessage { Team = t });
         public void SetReady(bool ready) => Send(new ReadyMessage { Ready = ready });
+        public void RequestTeamSize(int size) => Send(new SetTeamSizeMessage { TeamSize = (byte)size });
 
         public void Leave()
         {
@@ -111,7 +112,7 @@ namespace MFR.Core.Net
         {
             var config = MatchConfig.Default;
             config.MatchSeconds = st.MatchSeconds;
-            Sim = new MatchSim(config, st.Seed, new MatchOptions { ResolveDraws = st.Mode == MatchMode.Ranked });
+            Sim = new MatchSim(config, st.Seed, new MatchOptions { ResolveDraws = st.Mode == MatchMode.Ranked, TeamSize = st.TeamSize });
             Mode = st.Mode;
             MySlot = st.YourSlot;
             PredictedPlayer = MySlot >= 0 ? new PlayerSim(MySlot, Sim.Players[MySlot].Team, config) : null;

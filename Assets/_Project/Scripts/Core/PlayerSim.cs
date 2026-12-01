@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Numerics;
 
 namespace MFR.Core
@@ -18,6 +18,8 @@ namespace MFR.Core
         public float KickLockout;
         public float ShootCharge;
         public bool IsSprinting;
+        /// <summary>False for the footballer who sits out in a 1v1.</summary>
+        public bool Active = true;
         /// <summary>Set when stamina runs out; sprint stays off until it refills past SprintRecoverFraction.</summary>
         public bool Exhausted;
 

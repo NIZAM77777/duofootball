@@ -29,6 +29,7 @@ namespace MFR.Core.Net
                         w.Write(s.Minutes);
                         w.Write(s.YourSlot);
                         w.Write(s.InMatch);
+                        w.Write(s.TeamSize);
                         foreach (var slot in s.Slots)
                         {
                             byte flags = (byte)((slot.Occupied ? 1 : 0) | (slot.Connected ? 2 : 0) | (slot.Ready ? 4 : 0));
@@ -46,6 +47,7 @@ namespace MFR.Core.Net
                         w.Write(st.MatchSeconds);
                         w.Write((byte)st.Mode);
                         w.Write(st.YourSlot);
+                        w.Write(st.TeamSize);
                         break;
                     case InputMessage im:
                         w.Write(im.Seq);
@@ -61,6 +63,7 @@ namespace MFR.Core.Net
                         WriteSnapshot(w, sm.Snapshot);
                         break;
                     case KickMessage k: WriteString(w, k.Reason, 64); break;
+                    case SetTeamSizeMessage ts: w.Write(ts.TeamSize); break;
                     case LeaveMessage _:
                     case BackToLobbyMessage _:
                         break;
@@ -88,7 +91,7 @@ namespace MFR.Core.Net
                             break;
                         case MessageType.LobbyState:
                         {
-                            var s = new LobbyStateMessage { RoomCode = ReadString(r, 8), Mode = (MatchMode)r.ReadByte(), Minutes = r.ReadByte(), YourSlot = r.ReadSByte(), InMatch = r.ReadBoolean() };
+                            var s = new LobbyStateMessage { RoomCode = ReadString(r, 8), Mode = (MatchMode)r.ReadByte(), Minutes = r.ReadByte(), YourSlot = r.ReadSByte(), InMatch = r.ReadBoolean(), TeamSize = r.ReadByte() };
                             foreach (var slot in s.Slots)
                             {
                                 byte f = r.ReadByte();
@@ -106,7 +109,7 @@ namespace MFR.Core.Net
                         case MessageType.TeamPick: result = new TeamPickMessage { Team = (Team)r.ReadByte() }; break;
                         case MessageType.Ready: result = new ReadyMessage { Ready = r.ReadBoolean() }; break;
                         case MessageType.StartMatch:
-                            result = new StartMatchMessage { Seed = r.ReadInt32(), MatchSeconds = r.ReadSingle(), Mode = (MatchMode)r.ReadByte(), YourSlot = r.ReadSByte() };
+                            result = new StartMatchMessage { Seed = r.ReadInt32(), MatchSeconds = r.ReadSingle(), Mode = (MatchMode)r.ReadByte(), YourSlot = r.ReadSByte(), TeamSize = r.ReadByte() };
                             break;
                         case MessageType.Input:
                         {
@@ -126,6 +129,7 @@ namespace MFR.Core.Net
                         }
                         case MessageType.Kick: result = new KickMessage { Reason = ReadString(r, 64) }; break;
                         case MessageType.Leave: result = new LeaveMessage(); break;
+                        case MessageType.SetTeamSize: result = new SetTeamSizeMessage { TeamSize = r.ReadByte() }; break;
                         case MessageType.BackToLobby: result = new BackToLobbyMessage(); break;
                         default: return null;
                     }
