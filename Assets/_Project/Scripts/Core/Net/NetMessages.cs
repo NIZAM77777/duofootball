@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 
 namespace MFR.Core.Net
 {
@@ -102,7 +102,7 @@ namespace MFR.Core.Net
         public readonly List<SeqInput> Inputs = new List<SeqInput>(4);
     }
 
-    public enum SimEventType : byte { Kick, Tackle, TackleAttempt, Goal, Post, Wall, Phase, FullTime }
+    public enum SimEventType : byte { Kick, Tackle, TackleAttempt, Goal, Post, Wall, Phase, FullTime, LinkCharge, LinkAbsorb, DuoStrike }
 
     /// <summary>A sim event replayed on clients for sound and effects.</summary>
     public struct SimEvent
@@ -136,8 +136,9 @@ namespace MFR.Core.Net
         public sbyte SoDive;
         public bool SoLastScored;
         public float SoTimer;
+        public byte LinkBlue, LinkRed;
         public readonly PlayerState[] Players = { new PlayerState(), new PlayerState(), new PlayerState(), new PlayerState() };
-        public readonly short[] Shots = new short[2], Passes = new short[2], Tackles = new short[2];
+        public readonly short[] Shots = new short[2], Passes = new short[2], Tackles = new short[2], DuoStrikes = new short[2];
         public readonly List<SimEvent> Events = new List<SimEvent>();
     }
 

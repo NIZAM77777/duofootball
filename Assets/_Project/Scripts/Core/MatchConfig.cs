@@ -1,4 +1,4 @@
-namespace MFR.Core
+﻿namespace MFR.Core
 {
     /// <summary>
     /// Every gameplay tunable. Values come from the design spec table; sim code reads only from here.
@@ -81,6 +81,17 @@ namespace MFR.Core
         public float ShootoutAimSeconds = 4f;
         public float ShootoutFlightSeconds = 2.5f;
         public float ShootoutResultSeconds = 1.5f;
+
+        // DUO LINK (signature rule)
+        public float LinkMinDistance = 3f;
+        public float LinkMaxDistance = 14f;
+        public int LinkMaxCharge = 3;
+        public float LinkChargeLife = 14f;
+        public float LinkChargeCooldown = 0.3f;
+        public float LinkAbsorb = 0.35f;
+        public float LinkThreadBoost = 1.3f;
+        public float LinkShotBonus = 0.1f;
+        public float LinkMaxBallHeight = 1.6f;
 
         // Control switching
         public float SwitchHysteresis = 0.4f;

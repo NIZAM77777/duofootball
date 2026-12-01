@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Numerics;
 using System.Text;
@@ -207,13 +207,14 @@ namespace MFR.Core.Net
             w.Write(s.Extra);
             w.Write(s.SoGoalsBlue); w.Write(s.SoGoalsRed); w.Write(s.SoKicksBlue); w.Write(s.SoKicksRed);
             w.Write(s.SoKickingTeam); w.Write(s.SoStage); w.Write(s.SoKicker); w.Write(s.SoKeeper); w.Write(s.SoDive); w.Write(s.SoLastScored); w.Write(s.SoTimer);
+            w.Write(s.LinkBlue); w.Write(s.LinkRed);
             foreach (var p in s.Players)
             {
                 W(w, p.Pos); W(w, p.Vel); W(w, p.Facing);
                 w.Write(p.Stamina); w.Write(p.StunTimer); w.Write(p.TackleCooldown); w.Write(p.KickLockout); w.Write(p.ShootCharge);
                 w.Write((byte)((p.Sprinting ? 1 : 0) | (p.Exhausted ? 2 : 0)));
             }
-            for (int t = 0; t < 2; t++) { w.Write(s.Shots[t]); w.Write(s.Passes[t]); w.Write(s.Tackles[t]); }
+            for (int t = 0; t < 2; t++) { w.Write(s.Shots[t]); w.Write(s.Passes[t]); w.Write(s.Tackles[t]); w.Write(s.DuoStrikes[t]); }
             w.Write((byte)Math.Min(255, s.Events.Count));
             for (int i = 0; i < Math.Min(255, s.Events.Count); i++)
             {
@@ -235,6 +236,7 @@ namespace MFR.Core.Net
             s.Extra = r.ReadByte();
             s.SoGoalsBlue = r.ReadByte(); s.SoGoalsRed = r.ReadByte(); s.SoKicksBlue = r.ReadByte(); s.SoKicksRed = r.ReadByte();
             s.SoKickingTeam = r.ReadByte(); s.SoStage = r.ReadByte(); s.SoKicker = r.ReadByte(); s.SoKeeper = r.ReadByte(); s.SoDive = r.ReadSByte(); s.SoLastScored = r.ReadBoolean(); s.SoTimer = r.ReadSingle();
+            s.LinkBlue = r.ReadByte(); s.LinkRed = r.ReadByte();
             foreach (var p in s.Players)
             {
                 p.Pos = R2(r); p.Vel = R2(r); p.Facing = R2(r);
@@ -243,7 +245,7 @@ namespace MFR.Core.Net
                 p.Sprinting = (f & 1) != 0;
                 p.Exhausted = (f & 2) != 0;
             }
-            for (int t = 0; t < 2; t++) { s.Shots[t] = r.ReadInt16(); s.Passes[t] = r.ReadInt16(); s.Tackles[t] = r.ReadInt16(); }
+            for (int t = 0; t < 2; t++) { s.Shots[t] = r.ReadInt16(); s.Passes[t] = r.ReadInt16(); s.Tackles[t] = r.ReadInt16(); s.DuoStrikes[t] = r.ReadInt16(); }
             int n = r.ReadByte();
             s.Events.Clear();
             for (int i = 0; i < n; i++) s.Events.Add(new SimEvent((SimEventType)r.ReadByte(), r.ReadSByte(), r.ReadSByte()));

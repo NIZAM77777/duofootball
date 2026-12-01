@@ -12,6 +12,7 @@ namespace MFR.Core
         public readonly int[] Shots = new int[2];
         public readonly int[] Passes = new int[2];
         public readonly int[] Tackles = new int[2];
+        public readonly int[] DuoStrikes = new int[2];
     }
 
     public sealed class MatchResult
@@ -70,6 +71,15 @@ namespace MFR.Core
         public event Action BallHitWall;
         public event Action<MatchPhase> PhaseChanged;
         public event Action<MatchResult> FullTime;
+        /// <summary>DUO LINK: (team, new charge level) when a team's link charges up.</summary>
+        public event Action<Team, int> LinkCharged;
+        /// <summary>DUO LINK: a team's link absorbed an opponent's ball.</summary>
+        public event Action<Team> LinkAbsorbed;
+        /// <summary>DUO LINK: a goal scored at full charge — it counts double.</summary>
+        public event Action<Team> DuoStrike;
+
+        public readonly DuoLinks Links = new DuoLinks();
+        private int _passFrom = -1;
 
         public MatchSim(MatchConfig c, int seed, MatchOptions options = null)
         {
@@ -112,6 +122,8 @@ namespace MFR.Core
             s.BallPos = Ball.Position;
             s.BallVel = Ball.Velocity;
             s.Extra = ExtraState;
+            s.LinkBlue = (byte)Links.Charge(Team.Blue);
+            s.LinkRed = (byte)Links.Charge(Team.Red);
             if (Shootout != null)
             {
                 var so = Shootout;
@@ -135,6 +147,7 @@ namespace MFR.Core
                 s.Shots[t] = (short)Stats.Shots[t];
                 s.Passes[t] = (short)Stats.Passes[t];
                 s.Tackles[t] = (short)Stats.Tackles[t];
+                s.DuoStrikes[t] = (short)Stats.DuoStrikes[t];
             }
         }
 
@@ -156,6 +169,7 @@ namespace MFR.Core
             Ball.Position = s.BallPos;
             Ball.Velocity = s.BallVel;
             ExtraState = s.Extra;
+            Links.Restore(s.LinkBlue, s.LinkRed);
             if (ExtraState == Penalties)
             {
                 if (Shootout == null) Shootout = new Shootout();
@@ -183,6 +197,7 @@ namespace MFR.Core
                 Stats.Shots[t] = s.Shots[t];
                 Stats.Passes[t] = s.Passes[t];
                 Stats.Tackles[t] = s.Tackles[t];
+                Stats.DuoStrikes[t] = s.DuoStrikes[t];
             }
             if (Phase == MatchPhase.FullTime && Result == null) EndMatchFromSnapshot();
             if (Phase != oldPhase) PhaseChanged?.Invoke(Phase);
@@ -276,6 +291,9 @@ namespace MFR.Core
                 for (int j = i + 1; j < _players.Length; j++)
                     PlayerSim.Separate(_players[i], _players[j], Config, Geometry);
 
+            Links.Tick(dt);
+            int? ownerBefore = Possession.OwnerId;
+
             // Put a carried ball at the carrier's feet for this tick before anyone kicks it.
             if (Possession.OwnerId != null) Possession.Update(Ball, _players, Config, dt);
             for (int i = 0; i < _players.Length; i++) DoActions(_players[i], inputs[i], dt);
@@ -284,7 +302,9 @@ namespace MFR.Core
             Team? goalAgainst = null;
             if (Possession.OwnerId == null)
             {
+                var before = VecUtil.Flat(Ball.Position);
                 var r = Possession.StepLooseBall(Ball, _players, Geometry, Config, dt);
+                CheckLinkCrossings(before, VecUtil.Flat(Ball.Position));
                 if (r.HitPost) BallHitPost?.Invoke();
                 if (r.HitWall) BallHitWall?.Invoke();
                 goalAgainst = r.GoalAgainst;
@@ -292,12 +312,18 @@ namespace MFR.Core
             }
             if (goalAgainst == null && Geometry.IsInsideGoalMouth(Ball.Position, out var walkedIn))
                 goalAgainst = walkedIn;
+            UpdateLinkPossession(ownerBefore);
 
             if (goalAgainst is Team against)
             {
                 Possession.Release();
                 Team scorer = against.Other();
-                if (scorer == Team.Blue) ScoreBlue++; else ScoreRed++;
+                // DUO STRIKE: scored by the attacking pair at full charge — worth two.
+                bool duo = Links.Charge(scorer) >= Config.LinkMaxCharge && Possession.LastTouchId is int lt && _players[lt].Team == scorer;
+                int value = duo ? 2 : 1;
+                if (scorer == Team.Blue) ScoreBlue += value; else ScoreRed += value;
+                if (duo) { Stats.DuoStrikes[(int)scorer]++; DuoStrike?.Invoke(scorer); }
+                Links.Clear();
                 LastScorerId = Possession.LastTouchId;
                 LastGoalTeam = scorer;
                 KickoffTeam = against;
@@ -368,10 +394,58 @@ namespace MFR.Core
 
         private void Kick(PlayerSim p, Vector3 velocity, KickKind kind)
         {
+            if (kind == KickKind.Shot)
+            {
+                float boost = 1f + Config.LinkShotBonus * Links.Charge(p.Team);
+                velocity = new Vector3(velocity.X * boost, velocity.Y, velocity.Z * boost);
+            }
+            _passFrom = kind == KickKind.Pass ? p.Id : -1;
             Possession.Kick(p, Ball, velocity, Config);
             if (kind == KickKind.Pass) Stats.Passes[(int)p.Team]++; else Stats.Shots[(int)p.Team]++;
             Kicked?.Invoke();
             KickedBy?.Invoke(p.Id, kind);
+        }
+
+        /// <summary>DUO LINK: a loose ball crossing a team's active link either charges it (own ball, "threading") or is absorbed (opponents' ball).</summary>
+        private void CheckLinkCrossings(Vector2 from, Vector2 to)
+        {
+            if (Ball.Position.Y > Config.LinkMaxBallHeight || Possession.LastTouchId == null) return;
+            Team toucher = _players[Possession.LastTouchId.Value].Team;
+            for (int t = 0; t < 2; t++)
+            {
+                var team = (Team)t;
+                if (!Links.IsActive(team, this)) continue;
+                DuoLinks.Endpoints(team, this, out var a, out var b);
+                if (!DuoLinks.Crosses(from, to, a, b)) continue;
+                if (team == toucher)
+                {
+                    var v = Ball.Velocity;
+                    Ball.Velocity = new Vector3(v.X * Config.LinkThreadBoost, v.Y, v.Z * Config.LinkThreadBoost);
+                    if (Links.Add(team, Config)) LinkCharged?.Invoke(team, Links.Charge(team));
+                }
+                else
+                {
+                    var v = Ball.Velocity;
+                    float k = 1f - Config.LinkAbsorb;
+                    Ball.Velocity = new Vector3(v.X * k, v.Y, v.Z * k);
+                    LinkAbsorbed?.Invoke(team);
+                }
+            }
+        }
+
+        /// <summary>DUO LINK: a completed pass charges the link; losing the ball to the opponents breaks it.</summary>
+        private void UpdateLinkPossession(int? ownerBefore)
+        {
+            int? owner = Possession.OwnerId;
+            if (owner == null || owner == ownerBefore) return;
+            var p = _players[owner.Value];
+            // Winning the ball weakens the other pair's link by one level.
+            if (Links.Charge(p.Team.Other()) > 0) Links.Weaken(p.Team.Other());
+            if (_passFrom >= 0 && _passFrom != p.Id && _players[_passFrom].Team == p.Team && Links.IsActive(p.Team, this))
+            {
+                if (Links.Add(p.Team, Config)) LinkCharged?.Invoke(p.Team, Links.Charge(p.Team));
+            }
+            _passFrom = -1;
         }
 
         private void StartShootout()

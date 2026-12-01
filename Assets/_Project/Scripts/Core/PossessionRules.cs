@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Numerics;
 
@@ -136,13 +136,16 @@ namespace MFR.Core
         /// <summary>Advances a loose ball; a footballer it bounces off cannot grab it for the kick lockout.</summary>
         public BallStepResult StepLooseBall(BallSim ball, IReadOnlyList<PlayerSim> players, PitchGeometry g, MatchConfig c, float dt)
         {
+            float speedBefore = new Vector2(ball.Velocity.X, ball.Velocity.Z).Length();
             var result = ball.Step(dt, g, c, SolidBodies(ball, players, c));
-            if (result.HitPlayerId is int hit)
+            // Only a fast ball that cannons off a body locks that player out; a slow ball merely resting against
+            // someone must stay winnable (otherwise two players pinning it at a board lock each other out forever).
+            if (result.HitPlayerId is int hit && speedBefore >= c.InterceptMaxSpeed)
             {
                 var p = FindPlayer(players, hit);
                 if (p != null) p.KickLockout = Math.Max(p.KickLockout, c.KickLockout);
-                LastTouchId = hit;
             }
+            if (result.HitPlayerId is int touched) LastTouchId = touched;
             return result;
         }
 

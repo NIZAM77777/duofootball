@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Numerics;
 
 namespace MFR.Core
@@ -191,7 +191,11 @@ namespace MFR.Core
             if (_ownedTime >= Profile.ReactionDelay)
             {
                 var start = Actions.BallStart(me, c);
-                if (distGoal < ShootRange && LaneOpen(m, me, start, goal))
+                int charge = m.Links.Charge(me.Team);
+                bool fullLink = charge >= c.LinkMaxCharge;
+                // A full DUO LINK is worth two: take the shot from further out.
+                float range = fullLink ? ShootRange + 5f : ShootRange;
+                if (distGoal < range && LaneOpen(m, me, start, goal))
                 {
                     _charging = true;
                     _desiredCharge = VecUtil.Clamp(distGoal / ShootRange, 0.35f, 1f) * c.ShotChargeTime;
@@ -207,6 +211,10 @@ namespace MFR.Core
                 float mateOpen = Openness(m, mate.Pos, me.Team);
                 bool mateNotFarBehind = (mate.Pos.X - me.Pos.X) * me.Team.AttackSign() > -8f;
                 if (mateOpen - myOpen > PassOpennessGain && mateNotFarBehind && !mate.IsStunned)
+                    return new PlayerInput { PassPressed = true };
+                // Build the DUO LINK with a safe pass to a free teammate before going for goal.
+                bool linkUp = m.Links.IsActive(me.Team, m);
+                if (!fullLink && linkUp && mateOpen > 3.5f && distGoal > 9f && !mate.IsStunned && _ownedTime >= Profile.ReactionDelay + 0.35f)
                     return new PlayerInput { PassPressed = true };
             }
 
