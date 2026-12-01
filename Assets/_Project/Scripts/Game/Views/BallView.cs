@@ -5,13 +5,13 @@ namespace MFR.Game
     /// <summary>The ball: follows the interpolated sim position, rolls with its velocity and trails on fast shots.</summary>
     public sealed class BallView : MonoBehaviour
     {
-        private TickRunner _runner;
+        private IMatchView _runner;
         private Transform _mesh;
         private TrailRenderer _trail;
         private Vector3 _lastPos;
         private float _radius;
 
-        public static BallView Create(TickRunner runner, Transform parent)
+        public static BallView Create(IMatchView runner, Transform parent)
         {
             var go = new GameObject("Ball");
             go.transform.SetParent(parent, false);
@@ -20,7 +20,7 @@ namespace MFR.Game
             return v;
         }
 
-        private void Build(TickRunner runner)
+        private void Build(IMatchView runner)
         {
             _runner = runner;
             _radius = runner.Sim.Config.BallRadius;

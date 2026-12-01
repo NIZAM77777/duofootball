@@ -8,7 +8,7 @@ namespace MFR.Game
     /// Drives the fixed 50 Hz simulation from Unity's variable frame rate and keeps the last two states so views
     /// can interpolate. Never runs more than MaxCatchUpTicks per frame (phone calls, hitches).
     /// </summary>
-    public sealed class TickRunner : MonoBehaviour
+    public sealed class TickRunner : MonoBehaviour, IMatchView
     {
         public const int MaxCatchUpTicks = 5;
 

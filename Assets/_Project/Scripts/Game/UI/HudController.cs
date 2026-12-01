@@ -10,7 +10,7 @@ namespace MFR.Game
     /// </summary>
     public sealed class HudController : MonoBehaviour
     {
-        public TickRunner Runner;
+        public IMatchView Runner;
         public TouchInputSource Input { get; private set; }
         public System.Func<int> ControlledId;
         public System.Action OnPause;

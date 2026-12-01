@@ -16,7 +16,7 @@ namespace MFR.Game
         /// <summary>Cartoon footballers are drawn a bit bigger than their 0.4 m collision radius so they read on phones.</summary>
         public const float VisualScale = 1.3f;
 
-        private TickRunner _runner;
+        private IMatchView _runner;
         private Transform _body, _hips, _legL, _legR, _armL, _armR, _head;
         private GameObject _ring;
         private float _stride;
@@ -24,7 +24,7 @@ namespace MFR.Game
         private float _yaw;
         private float _celebrateSeed;
 
-        public static FootballerView Create(TickRunner runner, int index, Team team, int look, Transform parent)
+        public static FootballerView Create(IMatchView runner, int index, Team team, int look, Transform parent)
         {
             var go = new GameObject($"Footballer_{index}_{team}");
             go.transform.SetParent(parent, false);
@@ -33,7 +33,7 @@ namespace MFR.Game
             return v;
         }
 
-        private void Build(TickRunner runner, int index, Team team, int look)
+        private void Build(IMatchView runner, int index, Team team, int look)
         {
             _runner = runner;
             Index = index;
