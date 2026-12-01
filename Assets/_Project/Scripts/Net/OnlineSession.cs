@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections;
 using System.Threading.Tasks;
 using MFR.Core;
@@ -44,9 +44,13 @@ namespace MFR.Net
         private NgoServerLink _ngoServer;
         private NgoClientLink _ngoClient;
         private LanDiscovery _lan;
+        private LanDiscovery _search;
         private ISession _ugs;
         private bool _leaving;
         private int _reconnects;
+        private bool _searching;
+        /// <summary>Bumped on every shutdown so work that was awaiting can tell it was cancelled.</summary>
+        private int _generation;
 
         public const float QuickAutoStartSeconds = 15f;
 
@@ -77,13 +81,17 @@ namespace MFR.Net
             Busy = true;
             Mode = mode;
             SetStatus("Creating room…");
+            int gen = _generation;
             string code = RoomCode.New(new System.Random(Environment.TickCount));
             bool online = await OnlineServices.InitAsync();
+            if (gen != _generation) { Busy = false; return; }
             try
             {
                 if (online)
                 {
-                    _ugs = await OnlineServices.CreateAsync(mode, mode == MatchMode.Friends);
+                    var created = await OnlineServices.CreateAsync(mode, mode == MatchMode.Friends);
+                    if (gen != _generation) { _ = created.LeaveAsync(); return; }
+                    _ugs = created;
                     code = RoomCode.Normalize(_ugs.Code);
                     OverInternet = true;
                 }
@@ -114,20 +122,28 @@ namespace MFR.Net
             SetStatus("Looking for room " + code + "…");
             try
             {
-                if (System.Net.IPAddress.TryParse(typed?.Trim() ?? "", out _))
+                int gen = _generation;
+                if (LooksLikeAddress(typed))
                 {
                     JoinLan(typed.Trim(), NgoNetwork.DefaultPort, "");
                     return;
                 }
                 if (await OnlineServices.InitAsync())
                 {
-                    _ugs = await OnlineServices.JoinByCodeAsync(code);
+                    var joined = await OnlineServices.JoinByCodeAsync(code);
+                    if (gen != _generation) { _ = joined.LeaveAsync(); return; }
+                    _ugs = joined;
                     OverInternet = true;
                     StartClient(new NgoClientLink(() => true), code);
                     return;
                 }
+                if (gen != _generation) return;
+                _searching = true;
                 StartCoroutine(FindOnLan(code, MatchMode.Friends, 6f, room =>
                 {
+                    _searching = false;
+                    Busy = false;
+                    if (gen != _generation) return;
                     if (room.HasValue) JoinLan(room.Value.Address, room.Value.GamePort, room.Value.Code);
                     else Fail("No room " + code + " found. Check the code and that you're on the same Wi-Fi.");
                 }));
@@ -136,7 +152,7 @@ namespace MFR.Net
             {
                 Fail("Couldn't join: " + e.Message);
             }
-            finally { Busy = false; Changed?.Invoke(); }
+            finally { if (!_searching) Busy = false; Changed?.Invoke(); }
         }
 
         /// <summary>Joins any open public room of this mode, or opens one and waits for players (bots fill in).</summary>
@@ -148,54 +164,60 @@ namespace MFR.Net
             SetStatus(mode == MatchMode.Ranked ? "Finding a ranked match…" : "Finding a match…");
             try
             {
+                int gen = _generation;
                 if (await OnlineServices.InitAsync())
                 {
-                    _ugs = await OnlineServices.QuickJoinAsync(mode);
+                    var found = await OnlineServices.QuickJoinAsync(mode);
+                    if (gen != _generation) { _ = found.LeaveAsync(); return; }
+                    _ugs = found;
                     OverInternet = true;
                     string code = RoomCode.Normalize(_ugs.Code);
                     if (_ugs.IsHost) StartHosting(mode, 3, code);
                     else StartClient(new NgoClientLink(() => true), code);
                     return;
                 }
+                if (gen != _generation) return;
+                _searching = true;
                 StartCoroutine(FindOnLan(null, mode, 2.5f, room =>
                 {
+                    _searching = false;
+                    Busy = false;
+                    if (gen != _generation) return;
                     if (room.HasValue) JoinLan(room.Value.Address, room.Value.GamePort, room.Value.Code);
-                    else
-                    {
-                        Busy = false;
-                        Host(mode, 3);
-                    }
+                    else Host(mode, 3);
                 }));
             }
             catch (Exception e)
             {
                 Fail("Matchmaking failed: " + e.Message);
             }
-            finally { Busy = false; Changed?.Invoke(); }
+            finally { if (!_searching) Busy = false; Changed?.Invoke(); }
         }
 
         private IEnumerator FindOnLan(string code, MatchMode mode, float seconds, Action<LanDiscovery.Room?> done)
         {
-            _lan = new LanDiscovery();
-            if (!_lan.StartListening()) { done(null); yield break; }
+            var lan = new LanDiscovery();
+            _search?.Dispose();
+            _search = lan;
+            if (!lan.StartListening()) { lan.Dispose(); done(null); yield break; }
             float end = Time.unscaledTime + seconds;
-            while (Time.unscaledTime < end)
+            while (Time.unscaledTime < end && _search == lan)
             {
-                foreach (var r in _lan.Poll())
+                foreach (var r in lan.Poll())
                 {
                     bool match = code != null ? r.Code == code : (r.Mode == mode && r.Players < 4);
                     if (match)
                     {
-                        _lan.Dispose();
-                        _lan = null;
+                        lan.Dispose();
+                        if (_search == lan) _search = null;
                         done(r);
                         yield break;
                     }
                 }
                 yield return null;
             }
-            _lan.Dispose();
-            _lan = null;
+            lan.Dispose();
+            if (_search == lan) _search = null;
             done(null);
         }
 
@@ -268,7 +290,16 @@ namespace MFR.Net
         private IEnumerator Reconnect()
         {
             yield return new WaitForSecondsRealtime(1.5f);
-            if (Current == Role.Client && Client != null && !Client.Link.IsConnected) Client.Link.Connect();
+            if (Current != Role.Client || Client == null || Client.Link.IsConnected) yield break;
+            int attempt = _reconnects;
+            Client.Link.Connect();
+            // A host that's gone never answers: give up on this attempt after a few seconds.
+            yield return new WaitForSecondsRealtime(6f);
+            if (Current == Role.Client && Client != null && !Client.Link.IsConnected && attempt == _reconnects)
+            {
+                Client.Link.Disconnect();
+                OnClientDisconnected();
+            }
         }
 
         private void Update()
@@ -286,7 +317,8 @@ namespace MFR.Net
                         Server.StartMatch();
                     }
                 }
-                _lan?.Broadcast(RoomCodeShown, Server.Lobby.Mode, NgoNetwork.DefaultPort, Server.Lobby.HumanCount);
+                // A room mid-match advertises itself as full so quick-match searchers skip it.
+                _lan?.Broadcast(RoomCodeShown, Server.Lobby.Mode, NgoNetwork.DefaultPort, Server.Lobby.InMatch ? 4 : Server.Lobby.HumanCount);
             }
             _localHub?.Advance(dt);
             Client?.Tick(dt);
@@ -320,10 +352,17 @@ namespace MFR.Net
         private async void Shutdown(string reason)
         {
             _leaving = true;
+            _generation++;
+            _searching = false;
+            bool hadRemotes = _ngoServer != null;
+            try { Server?.CloseRoom(); } catch (Exception) { }
             try { Client?.Leave(); } catch (Exception) { }
+            _search?.Dispose();
+            _search = null;
             _ngoServer?.Dispose();
             _ngoClient?.Dispose();
             _lan?.Dispose();
+            if (hadRemotes) await System.Threading.Tasks.Task.Delay(250); // let "room closed" reach the players
             NgoNetwork.Shutdown();
             var ugs = _ugs;
             _ugs = null;
@@ -348,5 +387,12 @@ namespace MFR.Net
         }
 
         private void OnApplicationQuit() => Shutdown("");
+
+        /// <summary>An IPv4 address typed instead of a room code (all-digit codes are not addresses).</summary>
+        public static bool LooksLikeAddress(string typed)
+        {
+            typed = typed?.Trim() ?? "";
+            return typed.Contains(".") && System.Net.IPAddress.TryParse(typed, out _);
+        }
     }
 }

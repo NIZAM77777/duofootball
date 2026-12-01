@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using MFR.Core.Net;
 using Unity.Collections;
 using Unity.Netcode;
@@ -146,6 +146,7 @@ namespace MFR.Net
         private readonly Func<bool> _start;
         private NetworkManager _nm;
         private bool _hooked;
+        private bool _connecting;
 
         public NgoClientLink(Func<bool> start)
         {
@@ -157,7 +158,8 @@ namespace MFR.Net
             if (IsConnected) return;
             _nm = NgoNetwork.Ensure();
             Hook();
-            if (!_nm.IsClient && !_start()) { Disconnected?.Invoke(); return; }
+            _connecting = true;
+            if (!_nm.IsClient && !_start()) { _connecting = false; Disconnected?.Invoke(); return; }
             if (_nm.IsConnectedClient) OnConnected(_nm.LocalClientId);
         }
 
@@ -174,14 +176,17 @@ namespace MFR.Net
             if (id != _nm.LocalClientId || IsConnected) return;
             _nm.CustomMessagingManager.RegisterNamedMessageHandler(NgoNetwork.MessageName, OnMessage);
             IsConnected = true;
+            _connecting = false;
             Connected?.Invoke();
         }
 
         private void OnDisconnected(ulong id)
         {
-            if (!IsConnected) return;
-            if (id != _nm.LocalClientId && id != NetworkManager.ServerClientId) return;
+            if (!IsConnected && !_connecting) return;
+            if (IsConnected && id != _nm.LocalClientId && id != NetworkManager.ServerClientId) return;
+            // Either the connection dropped or a connection attempt failed: both count as disconnected.
             IsConnected = false;
+            _connecting = false;
             Disconnected?.Invoke();
         }
 
@@ -196,8 +201,12 @@ namespace MFR.Net
             if (IsConnected) NgoNetwork.SendBytes(_nm, NetworkManager.ServerClientId, data, reliable);
         }
 
+        /// <summary>True while a connection attempt is still pending.</summary>
+        public bool Connecting => _connecting;
+
         public void Disconnect()
         {
+            _connecting = false;
             if (_nm != null && _nm.IsClient) _nm.Shutdown();
             if (IsConnected)
             {

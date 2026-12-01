@@ -1,4 +1,4 @@
-using System.Collections;
+﻿using System.Collections;
 using MFR.Core;
 using MFR.Core.Net;
 using MFR.Core.Progress;
@@ -26,7 +26,8 @@ namespace MFR.Game
         private MatchFeedback _feedback;
         private PauseMenu _menu;
         private Vector3 _myDisplay;
-        private bool _recorded;
+        /// <summary>The match (by seed) already written to the profile, so a reconnect can't count it twice.</summary>
+        private static int? _recordedMatch;
 
         private void Awake()
         {
@@ -80,6 +81,9 @@ namespace MFR.Game
             _session.ReturnedToLobby += OnReturnedToLobby;
             _session.Ended += OnEnded;
             _session.MatchStarted += OnRestarted;
+
+            // Rejoined after the final whistle: show the result now.
+            if (Sim.Result != null) OnFullTime(Sim.Result);
         }
 
         private void OnDestroy()
@@ -175,15 +179,24 @@ namespace MFR.Game
             AudioDirector.Instance?.PlayFullTime();
             Team myTeam = Lobby.TeamOfSlot(MySlot);
             MatchReward reward = null;
-            if (!_recorded)
+            if (_recordedMatch != Sim.Seed)
             {
-                _recorded = true;
-                bool ranked = _client.Mode == MatchMode.Ranked;
+                _recordedMatch = Sim.Seed;
+                // Ranked only counts against at least one human opponent (no rating farming against bots).
+                bool ranked = _client.Mode == MatchMode.Ranked && HumansOn(myTeam.Other()) > 0;
                 TeamRatings(myTeam, out int mine, out int theirs);
                 reward = ProfileStore.Record(result, myTeam, ranked, mine, theirs);
                 _session.Rating = ProfileStore.Current.Rating;
             }
             StartCoroutine(ShowResultsSoon(result, myTeam, reward));
+        }
+
+        private int HumansOn(Team team)
+        {
+            var lobby = _client.LobbyState;
+            int n = 0;
+            for (int i = 0; i < 4; i++) if (lobby != null && lobby.Slots[i].Occupied && Lobby.TeamOfSlot(i) == team) n++;
+            return n;
         }
 
         /// <summary>Average ratings of each side's humans (bots count as the starting rating).</summary>

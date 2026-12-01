@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Net;
 using System.Net.Sockets;
@@ -28,6 +28,9 @@ namespace MFR.Net
         }
 
         private UdpClient _sender, _listener;
+#if UNITY_ANDROID && !UNITY_EDITOR
+        private AndroidJavaObject _multicastLock;
+#endif
         private readonly Dictionary<string, Room> _rooms = new Dictionary<string, Room>();
         private float _nextBroadcast;
 
@@ -61,6 +64,8 @@ namespace MFR.Net
             try
             {
                 _sender.Send(bytes, bytes.Length, new IPEndPoint(IPAddress.Broadcast, Port));
+                var subnet = SubnetBroadcast();
+                if (subnet != null) _sender.Send(bytes, bytes.Length, new IPEndPoint(subnet, Port));
                 _sender.Send(bytes, bytes.Length, new IPEndPoint(IPAddress.Loopback, Port));
             }
             catch (Exception e) { Debug.LogWarning("[MFR] LAN broadcast failed: " + e.Message); }
@@ -69,6 +74,7 @@ namespace MFR.Net
         public bool StartListening()
         {
             if (_listener != null) return true;
+            AcquireMulticastLock();
             try
             {
                 _listener = new UdpClient();
@@ -123,8 +129,42 @@ namespace MFR.Net
             catch { return "127.0.0.1"; }
         }
 
+        /// <summary>Android drops broadcast packets unless the app holds a Wi-Fi multicast lock while listening.</summary>
+        private void AcquireMulticastLock()
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            try
+            {
+                using (var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
+                using (var activity = player.GetStatic<AndroidJavaObject>("currentActivity"))
+                using (var wifi = activity.Call<AndroidJavaObject>("getSystemService", "wifi"))
+                {
+                    _multicastLock = wifi.Call<AndroidJavaObject>("createMulticastLock", "mfr-lan");
+                    _multicastLock.Call("setReferenceCounted", false);
+                    _multicastLock.Call("acquire");
+                }
+            }
+            catch (Exception e) { Debug.LogWarning("[MFR] multicast lock failed: " + e.Message); }
+#endif
+        }
+
+        /// <summary>x.y.z.255 for this device's /24 network (some routers drop 255.255.255.255).</summary>
+        private static IPAddress SubnetBroadcast()
+        {
+            var local = LocalAddress();
+            if (!IPAddress.TryParse(local, out var ip) || local == "127.0.0.1") return null;
+            var b = ip.GetAddressBytes();
+            b[3] = 255;
+            return new IPAddress(b);
+        }
+
         public void Dispose()
         {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            try { _multicastLock?.Call("release"); } catch (Exception) { }
+            _multicastLock?.Dispose();
+            _multicastLock = null;
+#endif
             _sender?.Close();
             _listener?.Close();
             _sender = _listener = null;

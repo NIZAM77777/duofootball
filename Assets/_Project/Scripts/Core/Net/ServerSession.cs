@@ -1,25 +1,35 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 
 namespace MFR.Core.Net
 {
     /// <summary>
-    /// One player's input stream on the server. Inputs arrive by sequence number (with repeats against loss);
-    /// one-shot presses are latched until the next simulation tick consumes them.
+    /// One player's input stream on the server. Inputs arrive by sequence number (with repeats against loss) and are
+    /// run one per tick, in order, so the server simulates exactly what the client predicted. A small backlog is
+    /// trimmed (keeping any presses in it); a starved stream keeps the last held controls but stops running.
     /// </summary>
     public sealed class InputSlot
     {
+        private const int MaxBacklog = 4;
+
+        /// <summary>Highest sequence received.</summary>
         public int LastSeq { get; private set; } = -1;
-        private PlayerInput _current;
+        /// <summary>Highest sequence actually simulated (what the client should reconcile from).</summary>
+        public int LastConsumed { get; private set; } = -1;
+
+        private readonly Queue<SeqInput> _queue = new Queue<SeqInput>();
+        private PlayerInput _held;
         private bool _pass, _tackle, _switch, _shootTap;
-        private float _sinceInput;
+        private float _starved;
 
         public void Reset()
         {
             LastSeq = -1;
-            _current = default;
+            LastConsumed = -1;
+            _queue.Clear();
+            _held = default;
             _pass = _tackle = _switch = _shootTap = false;
-            _sinceInput = 0f;
+            _starved = 0f;
         }
 
         public void Receive(InputMessage msg)
@@ -28,22 +38,39 @@ namespace MFR.Core.Net
             {
                 if (si.Seq <= LastSeq) continue;
                 LastSeq = si.Seq;
-                var i = si.Input;
-                _pass |= i.PassPressed;
-                _tackle |= i.TacklePressed;
-                _switch |= i.SwitchPressed;
-                _shootTap |= i.ShootHeld;
-                _current = i;
-                _sinceInput = 0f;
+                _queue.Enqueue(si);
             }
+            // Too far behind: fold the oldest inputs into the latches instead of running them late.
+            while (_queue.Count > MaxBacklog) Latch(_queue.Dequeue());
+        }
+
+        private void Latch(SeqInput si)
+        {
+            _pass |= si.Input.PassPressed;
+            _tackle |= si.Input.TacklePressed;
+            _switch |= si.Input.SwitchPressed;
+            _shootTap |= si.Input.ShootHeld;
+            _held = si.Input;
+            LastConsumed = si.Seq;
         }
 
         public PlayerInput Consume(float dt)
         {
-            _sinceInput += dt;
-            var i = _current;
-            // A player whose packets stopped arriving stops running instead of drifting forever.
-            if (_sinceInput > 0.5f) { i.Move = default; i.Sprint = false; i.ShootHeld = false; }
+            PlayerInput i;
+            if (_queue.Count > 0)
+            {
+                var si = _queue.Dequeue();
+                Latch(si);
+                i = si.Input;
+                _starved = 0f;
+            }
+            else
+            {
+                _starved += dt;
+                i = _held;
+                // A player whose packets stopped arriving stops running instead of drifting, but a held shot stays held.
+                if (_starved > 0.25f) { i.Move = default; i.Sprint = false; }
+            }
             i.PassPressed = _pass;
             i.TacklePressed = _tackle;
             i.SwitchPressed = _switch;
@@ -53,7 +80,6 @@ namespace MFR.Core.Net
             return i;
         }
     }
-
     /// <summary>
     /// The authoritative host: runs the lobby and the MatchSim, takes inputs from clients, fills empty or dropped
     /// slots with bots and streams snapshots.
@@ -141,11 +167,16 @@ namespace MFR.Core.Net
 
         private void OnHello(int conn, HelloMessage h)
         {
-            if (!string.IsNullOrEmpty(Lobby.Code) && RoomCode.Normalize(h.RoomCode) != Lobby.Code)
+            // An empty code is a direct join by address (same Wi-Fi); a wrong code is refused.
+            if (!string.IsNullOrEmpty(Lobby.Code) && !string.IsNullOrEmpty(h.RoomCode) && RoomCode.Normalize(h.RoomCode) != Lobby.Code)
             {
                 Send(conn, new KickMessage { Reason = "No room with that code" });
                 return;
             }
+            // The same player signing in from another device takes over; the old connection is told why.
+            foreach (var s in Lobby.Slots)
+                if (s.Occupied && s.Connected && s.Token == h.Token && h.Token != 0 && s.ConnId != conn)
+                    Send(s.ConnId, new KickMessage { Reason = "You joined from another device" });
             int slot = Lobby.Join(conn, h.Name, h.Token, h.Loadout, h.Rating);
             if (slot < 0)
             {
@@ -186,6 +217,13 @@ namespace MFR.Core.Net
             MatchStarted?.Invoke(Sim);
         }
 
+        /// <summary>The host is leaving: tell everyone before the connection drops.</summary>
+        public void CloseRoom()
+        {
+            foreach (var s in Lobby.Slots)
+                if (s.Occupied && s.Connected) Send(s.ConnId, new KickMessage { Reason = "The host closed the room" });
+        }
+
         public void BackToLobby()
         {
             Sim = null;
@@ -224,7 +262,7 @@ namespace MFR.Core.Net
             for (int i = 0; i < 4; i++)
                 _inputs[i] = Lobby.IsHuman(i) ? _slots[i].Consume(Sim.Config.Dt) : _bots[i].Think(Sim, Sim.Config.Dt);
             Sim.Step(_inputs);
-            if (++_sinceSnapshot >= SnapshotEveryTicks || Sim.Phase == MatchPhase.FullTime)
+            if (++_sinceSnapshot >= SnapshotEveryTicks)
             {
                 _sinceSnapshot = 0;
                 for (int i = 0; i < 4; i++)
@@ -238,7 +276,7 @@ namespace MFR.Core.Net
 
         private void SendSnapshotTo(int conn, int slot)
         {
-            var msg = new SnapshotMessage { AckSeq = _slots[slot].LastSeq };
+            var msg = new SnapshotMessage { AckSeq = _slots[slot].LastConsumed };
             Sim.CaptureSnapshot(msg.Snapshot);
             msg.Snapshot.Events.AddRange(_events);
             Send(conn, msg, reliable: false);

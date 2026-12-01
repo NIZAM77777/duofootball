@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Numerics;
 
@@ -139,9 +139,12 @@ namespace MFR.Core.Net
             if (s.Tick <= _lastSnapTick) return; // late or duplicate
             _lastSnapTick = s.Tick;
             int blue = Sim.ScoreBlue, red = Sim.ScoreRed;
+            int pb = Sim.Shootout?.Goals[0] ?? 0, pr = Sim.Shootout?.Goals[1] ?? 0;
             Sim.ApplySnapshot(s);
             if (Sim.ScoreBlue > blue) GoalSeen?.Invoke(Team.Blue);
             if (Sim.ScoreRed > red) GoalSeen?.Invoke(Team.Red);
+            if (Sim.Shootout != null && Sim.Shootout.Goals[0] > pb) GoalSeen?.Invoke(Team.Blue);
+            if (Sim.Shootout != null && Sim.Shootout.Goals[1] > pr) GoalSeen?.Invoke(Team.Red);
             foreach (var e in s.Events) SimEventReceived?.Invoke(e);
 
             _buffer.Add(s);

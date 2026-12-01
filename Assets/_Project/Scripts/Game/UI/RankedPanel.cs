@@ -106,7 +106,9 @@ namespace MFR.Game
         {
             if (_board == null) return;
             _board.text = "Loading…";
-            if (!await OnlineServices.InitAsync())
+            bool online = await OnlineServices.InitAsync();
+            if (this == null || _board == null) return;
+            if (!online)
             {
                 _board.text = "The worldwide leaderboard appears once the game is connected to Unity online services.\n\nYour rating is saved on this phone and counts already.";
                 return;

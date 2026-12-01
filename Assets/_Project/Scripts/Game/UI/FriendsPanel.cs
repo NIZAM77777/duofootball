@@ -1,4 +1,4 @@
-using MFR.Core.Net;
+﻿using MFR.Core.Net;
 using MFR.Net;
 using UnityEngine;
 using UnityEngine.UI;
@@ -34,7 +34,7 @@ namespace MFR.Game
             var join = Ui.Button("Join", t, "JOIN", new Color(0.2f, 0.5f, 0.95f), () =>
             {
                 string typed = fp._code.text;
-                if (!RoomCode.IsValid(RoomCode.Normalize(typed)) && !System.Net.IPAddress.TryParse(typed.Trim(), out _))
+                if (!RoomCode.IsValid(RoomCode.Normalize(typed)) && !OnlineSession.LooksLikeAddress(typed))
                 {
                     fp._note.text = "Room codes are 6 letters and numbers, like K7PQ2M";
                     return;

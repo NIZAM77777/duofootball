@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Numerics;
 
@@ -160,11 +160,14 @@ namespace MFR.Core
             {
                 if (Shootout == null) Shootout = new Shootout();
                 var so = Shootout;
+                int oldB = so.Goals[0], oldR = so.Goals[1];
                 so.Goals[0] = s.SoGoalsBlue; so.Goals[1] = s.SoGoalsRed;
                 so.Kicks[0] = s.SoKicksBlue; so.Kicks[1] = s.SoKicksRed;
                 so.KickingTeam = (Team)s.SoKickingTeam; so.Stage = (ShootoutStage)s.SoStage;
                 so.KickerId = s.SoKicker; so.KeeperId = s.SoKeeper; so.DiveSide = s.SoDive;
                 so.LastScored = s.SoLastScored; so.StageTimer = s.SoTimer;
+                if (so.Goals[0] > oldB) GoalScored?.Invoke(Team.Blue);
+                if (so.Goals[1] > oldR) GoalScored?.Invoke(Team.Red);
             }
             for (int i = 0; i < _players.Length; i++)
             {
