@@ -1,4 +1,4 @@
-using MFR.Core;
+﻿using MFR.Core;
 using UnityEngine;
 
 namespace MFR.Game
@@ -95,9 +95,9 @@ namespace MFR.Game
             core.a = Mathf.Clamp01(0.25f + 0.6f * level + _flash + _pulse);
             _line.startColor = _line.endColor = glow;
             _core.startColor = _core.endColor = core;
-            float w = 0.28f + 0.35f * level + 0.4f * _pulse + 0.5f * _flash;
+            float w = 0.4f + 0.7f * level + 0.5f * _pulse + 0.6f * _flash;
             _line.widthMultiplier = w;
-            _core.widthMultiplier = w * 0.3f;
+            _core.widthMultiplier = w * 0.25f;
         }
     }
 }

@@ -13,7 +13,8 @@ namespace MFR.Game
             RenderSettings.ambientSkyColor = new Color(0.62f, 0.68f, 0.85f);
             RenderSettings.ambientEquatorColor = new Color(0.5f, 0.55f, 0.6f);
             RenderSettings.ambientGroundColor = new Color(0.28f, 0.33f, 0.28f);
-            RenderSettings.fog = true;
+            // No fog: scenes are built at runtime, so the build strips fog shader variants and lit objects would vanish.
+            RenderSettings.fog = false;
             RenderSettings.fogMode = FogMode.Linear;
             RenderSettings.fogColor = Palette.SkyTop;
             RenderSettings.fogStartDistance = 70f;
