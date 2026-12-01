@@ -198,5 +198,30 @@ namespace MFR.Core.Tests
             r.Update(ball, players, C, C.Dt);
             Assert.That(r.OwnerId, Is.Null);
         }
+    
+        [Test]
+        public void DefenderInOwnGoalArea_CatchesFastShot()
+        {
+            // Blue defends -X; a Blue player standing in their own goal area saves a 28 m/s shot.
+            var players = Players((Team.Blue, -18.8f, 0.5f));
+            var ball = BallAt(-10f, 0f);
+            var r = new PossessionRules();
+            ball.Kick(new Vector3(-28f, 0.5f, 0f));
+            for (int i = 0; i < 30 && r.OwnerId == null; i++) Tick(r, ball, players);
+            Assert.That(r.OwnerId, Is.EqualTo(0));
+            Assert.That(ball.Position.X, Is.GreaterThan(-20f));
+        }
+
+        [Test]
+        public void AttackerInOpponentGoalArea_DoesNotGetKeeperReach()
+        {
+            // Red attacks -X; standing in Blue's goal area gives no extra reach and a fast ball still bounces off.
+            var players = Players((Team.Red, -18.8f, 0f));
+            var ball = BallAt(-10f, 0f);
+            var r = new PossessionRules();
+            ball.Kick(new Vector3(-28f, 0f, 0f));
+            for (int i = 0; i < 30; i++) Tick(r, ball, players);
+            Assert.That(r.OwnerId, Is.Null);
+        }
     }
 }

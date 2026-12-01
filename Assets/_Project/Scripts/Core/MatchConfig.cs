@@ -67,6 +67,9 @@ namespace MFR.Core
         public float TackleCooldown = 1f;
         public float TackleStun = 0.4f;
         public float MissedTackleStun = 0.3f;
+        public float GoalAreaDepth = 3f;
+        public float GoalAreaWidth = 10f;
+        public float KeeperReach = 1.3f;
 
         // Control switching
         public float SwitchHysteresis = 0.4f;

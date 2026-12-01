@@ -33,9 +33,27 @@ namespace MFR.Core
 
         private static bool Eligible(PlayerSim p) => p.KickLockout <= 0f && !p.IsStunned;
 
-        private static bool Catchable(BallSim ball, MatchConfig c)
+        /// <summary>True when the footballer stands inside the goal area in front of the goal their team defends.</summary>
+        public static bool InOwnGoalArea(PlayerSim p, MatchConfig c)
+        {
+            float half = c.PitchLength * 0.5f;
+            float depthFromLine = p.Team == Team.Blue ? p.Pos.X + half : half - p.Pos.X;
+            return depthFromLine <= c.GoalAreaDepth && Math.Abs(p.Pos.Y) <= c.GoalAreaWidth * 0.5f;
+        }
+
+        /// <summary>
+        /// Can this footballer take this ball? Out in the field: a low ball slower than InterceptMaxSpeed within
+        /// ControlRadius. In their own goal area they act as a sweeper-keeper: any speed, up to the bar, within KeeperReach.
+        /// </summary>
+        private static bool CanTake(PlayerSim p, BallSim ball, MatchConfig c, out float reach)
         {
             float flatSpeed = new Vector2(ball.Velocity.X, ball.Velocity.Z).Length();
+            if (InOwnGoalArea(p, c))
+            {
+                reach = c.KeeperReach;
+                return ball.Position.Y < c.GoalHeight;
+            }
+            reach = c.ControlRadius;
             return ball.Position.Y < c.PickupMaxHeight && flatSpeed < c.InterceptMaxSpeed;
         }
 
@@ -49,16 +67,15 @@ namespace MFR.Core
                 return;
             }
 
-            if (!Catchable(ball, c)) return;
             var flat = VecUtil.Flat(ball.Position);
             PlayerSim best = null;
             float bestDist = float.MaxValue;
             for (int i = 0; i < players.Count; i++)
             {
                 var p = players[i];
-                if (!Eligible(p)) continue;
+                if (!Eligible(p) || !CanTake(p, ball, c, out float reach)) continue;
                 float d = Vector2.Distance(p.Pos, flat);
-                if (d >= c.ControlRadius) continue;
+                if (d >= reach) continue;
                 if (d < bestDist - 1e-6f || (Math.Abs(d - bestDist) <= 1e-6f && best != null && p.Id < best.Id))
                 {
                     best = p;
@@ -89,11 +106,10 @@ namespace MFR.Core
         public IReadOnlyList<CircleBody> SolidBodies(BallSim ball, IReadOnlyList<PlayerSim> players, MatchConfig c)
         {
             _solids.Clear();
-            bool catchable = Catchable(ball, c);
             for (int i = 0; i < players.Count; i++)
             {
                 var p = players[i];
-                if (catchable && Eligible(p)) continue;
+                if (Eligible(p) && CanTake(p, ball, c, out _)) continue;
                 _solids.Add(new CircleBody(p.Pos, c.PlayerRadius, p.Id));
             }
             return _solids;
