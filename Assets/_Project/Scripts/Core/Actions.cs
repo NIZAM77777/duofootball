@@ -58,6 +58,15 @@ namespace MFR.Core
                     if (VecUtil.DistanceToSegment(p.Pos, from, aim) < c.PassLaneBlockDistance) { vy = c.PassLobSpeedY; break; }
                 }
             }
+            if (vy > 0f)
+            {
+                // A lob flies over the defender and drops at the receiver: pick the speed that lands it there.
+                float flight = 2f * vy / c.Gravity;
+                aim = target.Pos + target.Vel * flight;
+                dist = Vector2.Distance(from, aim);
+                dir = VecUtil.SafeNormalize(aim - from, passer.Facing);
+                speed = VecUtil.Clamp(dist / flight, 4f, c.PassSpeedMax * 1.25f);
+            }
             return new Vector3(dir.X * speed, vy, dir.Y * speed);
         }
 

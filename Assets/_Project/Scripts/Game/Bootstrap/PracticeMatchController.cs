@@ -166,7 +166,7 @@ namespace MFR.Game
             {
                 _fx.TackleFlash(Runner.PlayerPosition(victim));
                 AudioDirector.Instance?.PlayTackle();
-                if (sim.Players[tackler].Team == Human) Haptics.Play(Haptics.Strength.Heavy);
+                if (IsHumanPlayer(tackler)) Haptics.Play(Haptics.Strength.Heavy);
                 _crowd.Excite(0.5f);
             };
             sim.BallHitPost += () =>

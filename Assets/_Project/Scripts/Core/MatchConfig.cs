@@ -49,7 +49,7 @@ namespace MFR.Core
         public float PassSpeedMax = 20f;
         public float PassNearDistance = 5f;
         public float PassFarDistance = 25f;
-        public float PassLobSpeedY = 3f;
+        public float PassLobSpeedY = 6.5f; // apex clears a footballer's head (PlayerHeight)
         public float PassLaneBlockDistance = 1f;
         public float ShotSpeedMin = 16f;
         public float ShotSpeedMax = 30f;
@@ -62,6 +62,7 @@ namespace MFR.Core
         public float DribbleOffset = 0.6f;
         public float KickLockout = 0.25f;
         public float PickupMaxHeight = 1.0f;
+        public float PickupAwaySpeed = 2f;
         public float InterceptMaxSpeed = 22f;
         public float TackleReach = 1.6f;
         public float TackleCooldown = 1f;

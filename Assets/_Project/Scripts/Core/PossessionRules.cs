@@ -57,6 +57,14 @@ namespace MFR.Core
             return ball.Position.Y < c.PickupMaxHeight && flatSpeed < c.InterceptMaxSpeed;
         }
 
+        /// <summary>A moving ball already heading away from a footballer can't be grabbed by them.</summary>
+        private static bool MovingAway(BallSim ball, PlayerSim p, MatchConfig c)
+        {
+            var v = new Vector2(ball.Velocity.X, ball.Velocity.Z);
+            if (v.LengthSquared() < c.PickupAwaySpeed * c.PickupAwaySpeed) return false;
+            return Vector2.Dot(v, p.Pos - VecUtil.Flat(ball.Position)) < 0f;
+        }
+
         public void Update(BallSim ball, IReadOnlyList<PlayerSim> players, MatchConfig c, float dt)
         {
             if (OwnerId is int id)
@@ -76,6 +84,7 @@ namespace MFR.Core
                 if (!Eligible(p) || !CanTake(p, ball, c, out float reach)) continue;
                 float d = Vector2.Distance(p.Pos, flat);
                 if (d >= reach) continue;
+                if (MovingAway(ball, p, c)) continue;
                 if (d < bestDist - 1e-6f || (Math.Abs(d - bestDist) <= 1e-6f && best != null && p.Id < best.Id))
                 {
                     best = p;
@@ -110,6 +119,8 @@ namespace MFR.Core
             {
                 var p = players[i];
                 if (Eligible(p) && CanTake(p, ball, c, out _)) continue;
+                // The ball leaves the kicker's feet from inside their body circle: never bounce it off them.
+                if (p.Id == LastTouchId && p.KickLockout > 0f) continue;
                 _solids.Add(new CircleBody(p.Pos, c.PlayerRadius, p.Id));
             }
             return _solids;

@@ -48,6 +48,8 @@ namespace MFR.Game
         {
             Application.targetFrameRate = 60;
             QualitySettings.vSyncCount = 0;
+            // In the Editor the URP asset is the project's own file: never rewrite it from a play session.
+            if (Application.isEditor) return;
             var urp = QualitySettings.renderPipeline as UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset
                       ?? UnityEngine.Rendering.GraphicsSettings.defaultRenderPipeline as UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset;
             if (urp == null) return;

@@ -245,5 +245,84 @@ namespace MFR.Core.Tests
             for (int i = 0; i < 4; i++) Assert.That(b.Players[i].Pos, Is.EqualTo(a.Players[i].Pos));
             Assert.That((b.ScoreBlue, b.ScoreRed, b.TimeRemaining, b.Phase), Is.EqualTo((a.ScoreBlue, a.ScoreRed, a.TimeRemaining, a.Phase)));
         }
+    
+        private static MatchSim WithBlueCarrier(float facingX)
+        {
+            var m = NewSim();
+            SkipCountdown(m);
+            var p = m.Players[0];
+            p.Pos = new Vector2(0f, 0f);
+            p.Facing = new Vector2(facingX, 0f);
+            m.Players[1].Pos = new Vector2(-10f, 0f);
+            m.Players[2].Pos = new Vector2(10f, 10f);
+            m.Players[3].Pos = new Vector2(12f, -10f);
+            m.Possession.GiveTo(0);
+            m.Step(Idle);
+            return m;
+        }
+
+        [Test]
+        public void Pass_ToTeammateBehind_TravelsBackward()
+        {
+            var m = WithBlueCarrier(1f);
+            var inputs = new PlayerInput[4];
+            inputs[0] = new PlayerInput { Move = Vector2.UnitX, PassPressed = true };
+            m.Step(inputs);
+            inputs[0] = new PlayerInput { Move = Vector2.UnitX };
+            for (int i = 0; i < 5; i++) m.Step(inputs);
+            Assert.That(m.Ball.Velocity.X, Is.LessThan(-10f), "ball heads back to the teammate");
+            Assert.That(m.Ball.Position.X, Is.LessThan(-0.5f));
+        }
+
+        [Test]
+        public void Shot_WhileRunningAwayFromTarget_GoesTowardGoal()
+        {
+            var m = WithBlueCarrier(-1f); // facing own goal
+            var inputs = new PlayerInput[4];
+            inputs[0] = new PlayerInput { Move = -Vector2.UnitX, ShootHeld = true };
+            for (int i = 0; i < 20; i++) m.Step(inputs);
+            inputs[0] = new PlayerInput { Move = -Vector2.UnitX };
+            for (int i = 0; i < 5; i++) m.Step(inputs);
+            Assert.That(m.Ball.Velocity.X, Is.GreaterThan(10f), "shot goes at the Red goal, not back");
+        }
+
+        [Test]
+        public void Pass_AwayFromAdjacentPresser_IsNotStolenOnTheKickTick()
+        {
+            var m = WithBlueCarrier(1f);
+            m.Players[2].Pos = new Vector2(0.9f, 0.35f); // pressing right on the ball
+            var inputs = new PlayerInput[4];
+            inputs[0] = new PlayerInput { PassPressed = true };
+            m.Step(inputs);
+            for (int i = 0; i < 3; i++) m.Step(Idle);
+            Assert.That(m.Possession.OwnerId, Is.Not.EqualTo(2));
+        }
+
+        [Test]
+        public void CancelCharges_ZeroesShootCharge()
+        {
+            var m = WithBlueCarrier(1f);
+            var inputs = new PlayerInput[4];
+            inputs[0] = new PlayerInput { ShootHeld = true };
+            for (int i = 0; i < 10; i++) m.Step(inputs);
+            Assert.That(m.Players[0].ShootCharge, Is.GreaterThan(0f));
+            m.CancelCharges();
+            m.Step(Idle);
+            Assert.That(m.Stats.Shots[0], Is.EqualTo(0), "no shot fires after a cancelled charge");
+        }
+
+        [Test]
+        public void LobbedPass_ClearsDefenderInLane()
+        {
+            var m = WithBlueCarrier(-1f);
+            m.Players[1].Pos = new Vector2(-12f, 0f);
+            m.Players[2].Pos = new Vector2(-6f, 0.3f); // in the lane
+            var inputs = new PlayerInput[4];
+            inputs[0] = new PlayerInput { PassPressed = true };
+            m.Step(inputs);
+            int? firstOwner = null;
+            for (int i = 0; i < 100 && firstOwner == null; i++) { m.Step(Idle); firstOwner = m.Possession.OwnerId; }
+            Assert.That(firstOwner, Is.EqualTo(1), "the lob reaches the teammate over the defender");
+        }
     }
 }

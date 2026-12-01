@@ -43,8 +43,8 @@ namespace MFR.Game
             Camera?.Focus(mouth, 0.9f);
             AudioDirector.Instance?.PlayNet();
             AudioDirector.Instance?.PlayRoar();
-            Haptics.Play(Haptics.Strength.Heavy);
             bool ours = (scorer == Team.Blue) == HumanIsBlue;
+            if (ours) Haptics.Play(Haptics.Strength.Heavy);
             Hud?.ShowGoal(scorer, ours, sim.LastScorerId);
             StartCoroutine(SlowMo());
         }

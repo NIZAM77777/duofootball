@@ -10,6 +10,7 @@ namespace MFR.Game
 #if UNITY_ANDROID && !UNITY_EDITOR
         private static AndroidJavaObject _vibrator;
         private static int _sdk = -1;
+        private static bool _failed;
 
         private static AndroidJavaObject Vibrator
         {
@@ -32,6 +33,7 @@ namespace MFR.Game
             long ms = s == Strength.Light ? 12 : s == Strength.Medium ? 28 : 60;
             int amp = s == Strength.Light ? 60 : s == Strength.Medium ? 140 : 255;
 #if UNITY_ANDROID && !UNITY_EDITOR
+            if (_failed) { if (s == Strength.Heavy) Handheld.Vibrate(); return; }
             try
             {
                 var v = Vibrator;
@@ -46,7 +48,8 @@ namespace MFR.Game
             }
             catch (System.Exception)
             {
-                Handheld.Vibrate();
+                _failed = true;
+                if (s == Strength.Heavy) Handheld.Vibrate();
             }
 #elif UNITY_IOS && !UNITY_EDITOR
             if (s != Strength.Light) Handheld.Vibrate();

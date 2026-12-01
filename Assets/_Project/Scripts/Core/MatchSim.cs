@@ -81,6 +81,12 @@ namespace MFR.Core
             SetupKickoff(Team.Blue);
         }
 
+        /// <summary>Drops any shot being charged (used when the game is paused mid-hold).</summary>
+        public void CancelCharges()
+        {
+            for (int i = 0; i < _players.Length; i++) _players[i].ShootCharge = 0f;
+        }
+
         public int ScoreOf(Team t) => t == Team.Blue ? ScoreBlue : ScoreRed;
 
         /// <summary>Puts everyone on their kickoff spots and starts the countdown.</summary>
@@ -154,6 +160,8 @@ namespace MFR.Core
                 for (int j = i + 1; j < _players.Length; j++)
                     PlayerSim.Separate(_players[i], _players[j], Config, Geometry);
 
+            // Put a carried ball at the carrier's feet for this tick before anyone kicks it.
+            if (Possession.OwnerId != null) Possession.Update(Ball, _players, Config, dt);
             for (int i = 0; i < _players.Length; i++) DoActions(_players[i], inputs[i], dt);
 
             Possession.Update(Ball, _players, Config, dt);

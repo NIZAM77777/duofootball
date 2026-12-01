@@ -36,6 +36,7 @@ namespace MFR.Game
             if (IsOpen || Runner == null || Runner.Sim == null || Runner.Sim.Phase == MFR.Core.MatchPhase.FullTime) return;
             IsOpen = true;
             Runner.Paused = true;
+            Runner.Sim.CancelCharges(); // a held SHOOT must not fire on resume
             Hud?.Input?.ResetState();
             Hud?.SetControlsVisible(false);
             AudioDirector.Instance?.SetPaused(true);
