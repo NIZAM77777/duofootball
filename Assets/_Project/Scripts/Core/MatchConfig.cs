@@ -28,6 +28,7 @@ namespace MFR.Core
         public float SprintStamina = 2.5f;
         public float StaminaRefill = 4f;
         public float StaminaDrain = 1f;
+        public float SprintRecoverFraction = 0.3f;
         public float PlayerAccel = 40f;
         public float PlayerRadius = 0.4f;
         public float PlayerHeight = 1.8f;
