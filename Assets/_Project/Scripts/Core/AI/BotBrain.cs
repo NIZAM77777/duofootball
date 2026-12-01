@@ -13,7 +13,7 @@ namespace MFR.Core
     {
         private enum Role { Carrier, Support, Press, Mark, Chase, Shape }
 
-        private const float ShootRange = 16f;
+        private const float ShootRange = 13f;
         private const float PassOpennessGain = 3f;
         private const float LaneClearance = 1.0f;
 
@@ -141,7 +141,13 @@ namespace MFR.Core
                 {
                     var carrier = m.Players[o];
                     Vector2 goalSide = VecUtil.SafeNormalize(ownGoal - carrier.Pos, -Vector2.UnitX * attack);
-                    var input = MoveTo(me, carrier.Pos + goalSide * 0.6f, 0.05f, sprintBeyond: 2f);
+                    bool alone = Teammate(m, me) == me;
+                    float carrierToGoal = Vector2.Distance(carrier.Pos, ownGoal);
+                    // Last defender in a 1v1: drop into the goal area when they get close, otherwise jockey goal-side.
+                    if (alone && carrierToGoal < 11f && Vector2.Distance(me.Pos, carrier.Pos) > c.TackleReach)
+                        return MoveTo(me, KeeperSpot(m, ownGoal, attack, carrier.Pos), 0.2f, sprintBeyond: 3f);
+                    float stand = alone ? 1.6f : 0.6f;
+                    var input = MoveTo(me, carrier.Pos + goalSide * stand, 0.05f, sprintBeyond: 2f);
                     float dist = Vector2.Distance(me.Pos, carrier.Pos);
                     if (dist <= c.TackleReach * 0.9f && me.TackleCooldown <= 0f &&
                         _rng.NextDouble() < Profile.TackleChancePerSec * dt)
@@ -196,7 +202,7 @@ namespace MFR.Core
                 bool fullLink = charge >= c.LinkMaxCharge;
                 // A full DUO LINK is worth two: take the shot from further out.
                 float range = fullLink ? ShootRange + 5f : ShootRange;
-                if (distGoal < range && LaneOpen(m, me, start, goal))
+                if (distGoal < range && GoodAngle(m, me, distGoal) && LaneOpen(m, me, start, goal))
                 {
                     _charging = true;
                     _desiredCharge = VecUtil.Clamp(distGoal / ShootRange, 0.35f, 1f) * c.ShotChargeTime;
@@ -256,6 +262,18 @@ namespace MFR.Core
                 Move = d / dist * mag * Profile.SpeedFactor,
                 Sprint = dist > sprintBeyond && me.Stamina > 0.5f,
             };
+        }
+
+        /// <summary>Only shoot when enough of the goal is visible (no hopeful shots from the corner).</summary>
+        private static bool GoodAngle(MatchSim m, PlayerSim me, float distGoal)
+        {
+            if (distGoal < 7f) return true;
+            var g = m.Geometry;
+            float x = g.GoalCenter(me.Team.Other()).X;
+            var a = new Vector2(x, -g.HalfGoalWidth) - me.Pos;
+            var b = new Vector2(x, g.HalfGoalWidth) - me.Pos;
+            float cos = Vector2.Dot(Vector2.Normalize(a), Vector2.Normalize(b));
+            return Math.Acos(VecUtil.Clamp(cos, -1f, 1f)) > 14.0 * Math.PI / 180.0;
         }
 
         private static PlayerSim Teammate(MatchSim m, PlayerSim me)

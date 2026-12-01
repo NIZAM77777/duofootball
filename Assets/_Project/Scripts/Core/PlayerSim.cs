@@ -20,6 +20,10 @@ namespace MFR.Core
         public bool IsSprinting;
         /// <summary>False for the footballer who sits out in a 1v1.</summary>
         public bool Active = true;
+        /// <summary>Set by the match each tick: carrying the ball turns slower and takes dribble touches.</summary>
+        public bool HasBall;
+        /// <summary>Dribble touch cycle, 0..1 per touch.</summary>
+        public float TouchPhase;
         /// <summary>Set when stamina runs out; sprint stays off until it refills past SprintRecoverFraction.</summary>
         public bool Exhausted;
 
@@ -69,7 +73,28 @@ namespace MFR.Core
             Pos += Vel * dt;
             Clamp(c, g);
 
-            if (Vel.Length() > 0.2f) Facing = Vector2.Normalize(Vel);
+            float speed = Vel.Length();
+            if (speed > 0.2f)
+            {
+                // Turn with momentum: a capped turn rate, slower with the ball at your feet.
+                var heading = Vel / speed;
+                float rate = (HasBall ? c.TurnRateWithBall : c.TurnRate) * (float)Math.PI / 180f * dt;
+                Facing = RotateTowards(Facing, heading, rate);
+            }
+            if (HasBall) TouchPhase = (TouchPhase + speed * dt / c.TouchStride) % 1f;
+            else TouchPhase = 0f;
+        }
+
+        private static Vector2 RotateTowards(Vector2 from, Vector2 to, float maxRadians)
+        {
+            float a = (float)Math.Atan2(from.Y, from.X);
+            float b = (float)Math.Atan2(to.Y, to.X);
+            float d = b - a;
+            while (d > Math.PI) d -= 2f * (float)Math.PI;
+            while (d < -Math.PI) d += 2f * (float)Math.PI;
+            if (Math.Abs(d) <= maxRadians) return to;
+            float n = a + Math.Sign(d) * maxRadians;
+            return new Vector2((float)Math.Cos(n), (float)Math.Sin(n));
         }
 
         public void Clamp(MatchConfig c, PitchGeometry g)

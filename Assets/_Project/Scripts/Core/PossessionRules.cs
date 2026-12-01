@@ -107,7 +107,11 @@ namespace MFR.Core
 
         private static void PlaceAtFeet(PlayerSim owner, BallSim ball, MatchConfig c)
         {
-            Vector2 at = owner.Pos + owner.Facing * c.DribbleOffset;
+            // Dribble touches: the ball is pushed ahead and the player catches up, more so at speed.
+            float speedN = Math.Min(1.4f, owner.Vel.Length() / c.RunSpeed);
+            float touch = (float)Math.Sin(Math.PI * owner.TouchPhase);
+            float offset = c.TouchBaseOffset + c.TouchReach * speedN * touch;
+            Vector2 at = owner.Pos + owner.Facing * offset;
             float halfW = c.PitchWidth * 0.5f - c.BallRadius;
             float halfL = c.PitchLength * 0.5f - c.BallRadius;
             at.Y = VecUtil.Clamp(at.Y, -halfW, halfW);
@@ -172,8 +176,10 @@ namespace MFR.Core
             if (OwnerId is int id && id != tackler.Id)
             {
                 var victim = FindPlayer(players, id);
+                // Reach the carrier, or reach a ball they've knocked too far ahead.
                 if (victim != null && victim.Team != tackler.Team &&
-                    Vector2.Distance(victim.Pos, tackler.Pos) <= c.TackleReach)
+                    (Vector2.Distance(victim.Pos, tackler.Pos) <= c.TackleReach ||
+                     Vector2.Distance(VecUtil.Flat(ball.Position), tackler.Pos) <= c.TackleReach * 0.8f))
                 {
                     victim.StunTimer = c.TackleStun;
                     victim.Vel = Vector2.Zero;

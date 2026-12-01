@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Numerics;
 
@@ -20,6 +20,8 @@ namespace MFR.Core
     {
         public Vector3 Position;
         public Vector3 Velocity;
+        /// <summary>Sideways curl (m/s², + bends to the left of travel); fades in the air and fast on the ground.</summary>
+        public float Spin;
 
         private const int MaxSubSteps = 64;
 
@@ -29,6 +31,7 @@ namespace MFR.Core
         {
             Position = position;
             Velocity = Vector3.Zero;
+            Spin = 0f;
         }
 
         public BallStepResult Step(float dt, PitchGeometry g, MatchConfig c, IReadOnlyList<CircleBody> players)
@@ -82,6 +85,20 @@ namespace MFR.Core
                     v.X = flat.X;
                     v.Z = flat.Y;
                 }
+            }
+
+            if (Spin != 0f)
+            {
+                float fs = (float)Math.Sqrt(v.X * v.X + v.Z * v.Z);
+                if (fs > 0.5f)
+                {
+                    float lx = -v.Z / fs, lz = v.X / fs; // unit vector to the left of travel
+                    v.X += lx * Spin * h;
+                    v.Z += lz * Spin * h;
+                }
+                bool airborne = p.Y > r + 1e-3f;
+                Spin *= (float)Math.Exp(-(airborne ? c.SpinDecayAir : c.SpinDecayGround) * h);
+                if (Math.Abs(Spin) < 0.01f) Spin = 0f;
             }
 
             p.X += v.X * h;

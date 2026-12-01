@@ -84,10 +84,13 @@ namespace MFR.Core
 
         public readonly DuoLinks Links = new DuoLinks();
         private int _passFrom = -1;
+        /// <summary>Seeded randomness for shot accuracy under pressure (deterministic per seed).</summary>
+        private readonly Random _rng;
 
         public MatchSim(MatchConfig c, int seed, MatchOptions options = null)
         {
             Options = options ?? new MatchOptions();
+            _rng = new Random(seed);
             Config = c ?? throw new ArgumentNullException(nameof(c));
             Geometry = new PitchGeometry(c);
             Seed = seed;
@@ -130,6 +133,7 @@ namespace MFR.Core
             s.LastGoalTeam = (sbyte)(LastGoalTeam.HasValue ? (int)LastGoalTeam.Value : -1);
             s.BallPos = Ball.Position;
             s.BallVel = Ball.Velocity;
+            s.BallSpin = Ball.Spin;
             s.Extra = ExtraState;
             s.LinkBlue = (byte)Links.Charge(Team.Blue);
             s.LinkRed = (byte)Links.Charge(Team.Red);
@@ -177,6 +181,7 @@ namespace MFR.Core
             LastGoalTeam = s.LastGoalTeam >= 0 ? (Team)s.LastGoalTeam : (Team?)null;
             Ball.Position = s.BallPos;
             Ball.Velocity = s.BallVel;
+            Ball.Spin = s.BallSpin;
             ExtraState = s.Extra;
             Links.Restore(s.LinkBlue, s.LinkRed);
             if (ExtraState == Penalties)
@@ -302,6 +307,7 @@ namespace MFR.Core
         {
             _ticksRemaining = Math.Max(0, _ticksRemaining - 1);
 
+            for (int i = 0; i < _live.Length; i++) _live[i].HasBall = Possession.OwnerId == _live[i].Id;
             for (int i = 0; i < _live.Length; i++) _live[i].Step(inputs[_live[i].Id], dt, Config, Geometry);
             for (int i = 0; i < _live.Length; i++)
                 for (int j = i + 1; j < _live.Length; j++)
@@ -394,8 +400,11 @@ namespace MFR.Core
                 }
                 else if (p.ShootCharge > 0f)
                 {
-                    var v = Actions.ShotVelocity(p, p.ShootCharge, Geometry, Config, input.Move, input.AimOffset);
+                    float curl = Actions.ShotCurl(p, input.Move, Config);
+                    float error = ShotError(p);
+                    var v = Actions.ShotVelocity(p, p.ShootCharge, Geometry, Config, input.Move, input.AimOffset + error, curl);
                     Kick(p, v, KickKind.Shot);
+                    Ball.Spin = curl;
                 }
                 return;
             }
@@ -411,6 +420,23 @@ namespace MFR.Core
                     Tackled?.Invoke(p.Id, v);
                 }
             }
+        }
+
+        /// <summary>
+        /// Realistic finishing: shots drift off target more from distance, under a close defender, and when the
+        /// shooter is running across the goal rather than facing it. Returned in metres on the goal line.
+        /// </summary>
+        private float ShotError(PlayerSim p)
+        {
+            var goal = Geometry.GoalCenter(p.Team.Other());
+            float dist = Vector2.Distance(p.Pos, goal);
+            float pressure = 0f;
+            foreach (var o in _live)
+                if (o.Team != p.Team) pressure = Math.Max(pressure, 1f - Vector2.Distance(o.Pos, p.Pos) / Config.ShotPressureRadius);
+            var toGoal = VecUtil.SafeNormalize(goal - p.Pos, p.Facing);
+            float bodyOff = 1f - Math.Max(0f, Vector2.Dot(p.Facing, toGoal)); // 0 facing goal .. 1 side-on or worse
+            float spread = (Config.ShotErrorBase + Config.ShotErrorPressure * pressure + Config.ShotErrorBody * bodyOff) * dist / 12f;
+            return (float)(_rng.NextDouble() * 2.0 - 1.0) * spread;
         }
 
         private void Kick(PlayerSim p, Vector3 velocity, KickKind kind)

@@ -212,6 +212,7 @@ namespace MFR.Core.Net
             w.Write(s.SoGoalsBlue); w.Write(s.SoGoalsRed); w.Write(s.SoKicksBlue); w.Write(s.SoKicksRed);
             w.Write(s.SoKickingTeam); w.Write(s.SoStage); w.Write(s.SoKicker); w.Write(s.SoKeeper); w.Write(s.SoDive); w.Write(s.SoLastScored); w.Write(s.SoTimer);
             w.Write(s.LinkBlue); w.Write(s.LinkRed);
+            w.Write(s.BallSpin);
             foreach (var p in s.Players)
             {
                 W(w, p.Pos); W(w, p.Vel); W(w, p.Facing);
@@ -241,6 +242,7 @@ namespace MFR.Core.Net
             s.SoGoalsBlue = r.ReadByte(); s.SoGoalsRed = r.ReadByte(); s.SoKicksBlue = r.ReadByte(); s.SoKicksRed = r.ReadByte();
             s.SoKickingTeam = r.ReadByte(); s.SoStage = r.ReadByte(); s.SoKicker = r.ReadByte(); s.SoKeeper = r.ReadByte(); s.SoDive = r.ReadSByte(); s.SoLastScored = r.ReadBoolean(); s.SoTimer = r.ReadSingle();
             s.LinkBlue = r.ReadByte(); s.LinkRed = r.ReadByte();
+            s.BallSpin = r.ReadSingle();
             foreach (var p in s.Players)
             {
                 p.Pos = R2(r); p.Vel = R2(r); p.Facing = R2(r);

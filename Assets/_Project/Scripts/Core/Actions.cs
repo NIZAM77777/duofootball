@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Numerics;
 
@@ -85,8 +85,20 @@ namespace MFR.Core
         /// A shot at the opponent goal. The stick's pitch-Z component bends the aim across the goal mouth (staying a
         /// post margin inside the frame). Speed and lift grow with charge. <paramref name="aimOffset"/> adds bot error.
         /// </summary>
+        /// <summary>A shot aimed at a corner curls in from outside the post; a straight shot doesn't curl.</summary>
+        public static float ShotCurl(PlayerSim shooter, Vector2 stick, MatchConfig c)
+        {
+            float side = VecUtil.Clamp(stick.Y, -1f, 1f);
+            if (Math.Abs(side) < 0.3f) return 0f;
+            var dir = new Vector2(shooter.Team.AttackSign(), 0f);
+            var left = new Vector2(-dir.Y, dir.X);
+            // Bend back toward the middle of the goal (opposite the aimed side).
+            var inward = new Vector2(0f, -Math.Sign(side));
+            return Math.Sign(Vector2.Dot(left, inward)) * c.CurlAccel * Math.Abs(side);
+        }
+
         public static Vector3 ShotVelocity(PlayerSim shooter, float chargeSeconds, PitchGeometry g, MatchConfig c,
-            Vector2 stick = default, float aimOffset = 0f)
+            Vector2 stick = default, float aimOffset = 0f, float curl = 0f)
         {
             float ratio = VecUtil.Clamp01(chargeSeconds / c.ShotChargeTime);
             Vector2 goal = g.GoalCenter(shooter.Team.Other());
@@ -96,6 +108,17 @@ namespace MFR.Core
             Vector2 from = BallStart(shooter, c);
             Vector2 dir = VecUtil.SafeNormalize(target - from, new Vector2(shooter.Team.AttackSign(), 0f));
             float speed = VecUtil.Lerp(c.ShotSpeedMin, c.ShotSpeedMax, ratio);
+            if (curl != 0f)
+            {
+                // Aim off so the bend brings the ball back onto the target.
+                float t = Vector2.Distance(from, target) / speed;
+                var left = new Vector2(-dir.Y, dir.X);
+                // Sideways drift of a fading curl: a·(t/k − (1 − e^(−kt))/k²).
+                float k = c.SpinDecayAir;
+                float drift = curl * (t / k - (1f - (float)Math.Exp(-k * t)) / (k * k));
+                target -= left * drift;
+                dir = VecUtil.SafeNormalize(target - from, dir);
+            }
             float vy = c.ShotMaxLift * (0.15f + 0.5f * ratio);
             return new Vector3(dir.X * speed, vy, dir.Y * speed);
         }

@@ -140,6 +140,7 @@ namespace MFR.Core.Net
         public bool SoLastScored;
         public float SoTimer;
         public byte LinkBlue, LinkRed;
+        public float BallSpin;
         public readonly PlayerState[] Players = { new PlayerState(), new PlayerState(), new PlayerState(), new PlayerState() };
         public readonly short[] Shots = new short[2], Passes = new short[2], Tackles = new short[2], DuoStrikes = new short[2];
         public readonly List<SimEvent> Events = new List<SimEvent>();

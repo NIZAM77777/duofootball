@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.Numerics;
 using NUnit.Framework;
 
@@ -83,8 +83,12 @@ namespace MFR.Core.Tests
                 p.Step(new PlayerInput { Move = new Vector2(0f, 1f) }, C.Dt, C, G);
                 r.Update(ball, players, C, C.Dt);
             }
-            var expected = p.Pos + p.Facing * C.DribbleOffset;
-            Assert.That(Vector2.Distance(VecUtil.Flat(ball.Position), expected), Is.LessThan(1e-3f));
+            // Ball sits ahead of the feet along the facing, between a close touch and a pushed one.
+            var rel = VecUtil.Flat(ball.Position) - p.Pos;
+            float ahead = Vector2.Dot(rel, p.Facing);
+            float sideways = System.Math.Abs(rel.X * p.Facing.Y - rel.Y * p.Facing.X);
+            Assert.That(ahead, Is.InRange(C.TouchBaseOffset - 1e-3f, C.TouchBaseOffset + C.TouchReach * 1.4f + 1e-3f));
+            Assert.That(sideways, Is.LessThan(1e-3f));
             Assert.That(p.Facing.Y, Is.EqualTo(1f).Within(1e-3f));
             Assert.That(r.OwnerId, Is.EqualTo(0));
         }

@@ -32,6 +32,11 @@
         public float PlayerAccel = 40f;
         public float PlayerRadius = 0.4f;
         public float PlayerHeight = 1.8f;
+        public float TurnRate = 720f;          // degrees per second
+        public float TurnRateWithBall = 420f;
+        public float TouchStride = 2.4f;       // metres run per dribble touch
+        public float TouchBaseOffset = 0.45f;
+        public float TouchReach = 0.6f;         // how far a touch pushes the ball ahead at running speed
 
         // Ball
         public float BallRadius = 0.22f;
@@ -57,6 +62,13 @@
         public float ShotMaxLift = 4f;
         public float ShotPostMargin = 0.4f;
         public float KnockOnSpeed = 9f;
+        public float CurlAccel = 7f;
+        public float ShotErrorBase = 0.9f;       // metres on the goal line at 12 m
+        public float ShotErrorPressure = 1.8f;
+        public float ShotErrorBody = 2.0f;
+        public float ShotPressureRadius = 2.5f;            // sideways bend of a curled shot, m/s²
+        public float SpinDecayAir = 1.2f;
+        public float SpinDecayGround = 3f;
 
         // Possession
         public float ControlRadius = 0.9f;
