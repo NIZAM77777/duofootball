@@ -97,6 +97,11 @@ namespace MFR.Net
                 }
                 else
                 {
+                    if (NgoNetwork.Manager != null && (NgoNetwork.Manager.IsListening || NgoNetwork.Manager.ShutdownInProgress))
+                    {
+                        NgoNetwork.Manager.Shutdown();
+                        while (NgoNetwork.Manager.ShutdownInProgress || NgoNetwork.Manager.IsListening) await System.Threading.Tasks.Task.Yield();
+                    }
                     if (!NgoNetwork.StartLanServer()) throw new Exception("Couldn't open a local game port.");
                     _lan = new LanDiscovery();
                     _lan.StartBroadcasting();
@@ -362,8 +367,6 @@ namespace MFR.Net
             _ngoServer?.Dispose();
             _ngoClient?.Dispose();
             _lan?.Dispose();
-            if (hadRemotes) await System.Threading.Tasks.Task.Delay(250); // let "room closed" reach the players
-            NgoNetwork.Shutdown();
             var ugs = _ugs;
             _ugs = null;
             _ngoServer = null;
@@ -380,6 +383,13 @@ namespace MFR.Net
             _leaving = false;
             Changed?.Invoke();
             Ended?.Invoke(reason);
+            if (hadRemotes)
+            {
+                // Give "room closed" a moment to reach the players, unless a new room needs the network first.
+                await System.Threading.Tasks.Task.Delay(250);
+                if (!Active && !Busy) NgoNetwork.Shutdown();
+            }
+            else NgoNetwork.Shutdown();
             if (ugs != null)
             {
                 try { await ugs.LeaveAsync(); } catch (Exception) { }

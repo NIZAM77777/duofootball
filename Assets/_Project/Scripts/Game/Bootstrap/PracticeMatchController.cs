@@ -1,4 +1,4 @@
-using System.Collections;
+﻿using System.Collections;
 using MFR.Core;
 using MFR.Core.Net;
 using UnityEngine;
@@ -85,6 +85,7 @@ namespace MFR.Game
             _feedback = new MatchFeedback(_world, Runner, id => id == Switcher.ControlledId, t => t == Human);
             Runner.InputProvider = ProvideInputs;
             HookEvents(sim);
+            if (!OverrideSeconds.HasValue) DuoLinkIntro.ShowOnce(this, Runner, Hud);
         }
 
         private void OnDestroy()
@@ -116,10 +117,17 @@ namespace MFR.Game
             sim.Tackled += _feedback.Tackle;
             sim.BallHitPost += _feedback.Post;
             sim.PhaseChanged += _feedback.Phase;
+            sim.LinkCharged += (team, level) => _feedback.LinkCharge(team, level, Hud);
+            sim.LinkAbsorbed += _feedback.LinkAbsorb;
+            sim.DuoStrike += team =>
+            {
+                _feedback.DuoStrike(team, Hud);
+                StartCoroutine(SlowMo(0.6f));
+            };
             sim.GoalScored += team =>
             {
                 _feedback.Goal(team, Hud);
-                StartCoroutine(SlowMo());
+                StartCoroutine(SlowMo(0.3f));
             };
             sim.FullTime += result =>
             {
@@ -129,10 +137,10 @@ namespace MFR.Game
             };
         }
 
-        private IEnumerator SlowMo()
+        private IEnumerator SlowMo(float seconds)
         {
             Runner.TimeScale = 0.3f;
-            yield return new WaitForSecondsRealtime(0.3f);
+            yield return new WaitForSecondsRealtime(seconds);
             Runner.TimeScale = 1f;
         }
 

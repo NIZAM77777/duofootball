@@ -20,6 +20,9 @@ namespace MFR.Game
         /// <summary>Online status line (connection, ping); empty hides it.</summary>
         public string Status = "";
         private Image _stamina, _staminaBack;
+        private readonly Image[] _pips = new Image[6];
+        private Text _linkPop;
+        private float _linkPopTimer, _duoTimer;
         private RectTransform _bannerRoot;
         private float _bannerTimer, _goTimer;
         private MatchPhase _lastPhase = MatchPhase.Countdown;
@@ -62,6 +65,18 @@ namespace MFR.Game
             _bannerSub = Ui.Text("Sub", _bannerRoot, "", 60, Color.white);
             Ui.Place(_bannerSub.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0, -110), new Vector2(1100, 90));
             _bannerRoot.gameObject.SetActive(false);
+
+            // DUO LINK charge pips under each team's chip.
+            for (int team = 0; team < 2; team++)
+                for (int k = 0; k < 3; k++)
+                {
+                    var pip = Ui.Image("LinkPip", board.transform, new Color(1f, 1f, 1f, 0.2f), Textures.CircleSprite());
+                    float x = team == 0 ? 40f + k * 34f : -40f - k * 34f;
+                    Ui.Place(pip.rectTransform, new Vector2(team == 0 ? 0f : 1f, 0f), new Vector2(x, 22f), new Vector2(24f, 24f), new Vector2(0.5f, 0.5f));
+                    _pips[team * 3 + k] = pip;
+                }
+            _linkPop = Ui.Text("LinkPop", safe, "", 56, Color.white);
+            Ui.Place(_linkPop.rectTransform, new Vector2(0.5f, 0f), new Vector2(0, 230), new Vector2(1000, 80));
 
             _phaseLabel = Ui.Text("Phase", board.transform, "", 26, Palette.Gold);
             Ui.Place(_phaseLabel.rectTransform, new Vector2(0.5f, 0f), new Vector2(0, -26), new Vector2(400, 34));
@@ -109,8 +124,32 @@ namespace MFR.Game
             if (_controls != null) _controls.gameObject.SetActive(visible);
         }
 
+        /// <summary>DUO LINK charged: a quick pop of the new level.</summary>
+        public void ShowLinkCharge(Team team, int level, bool ours)
+        {
+            bool full = level >= 3;
+            _linkPop.text = full ? (ours ? "LINK FULL - NEXT GOAL COUNTS DOUBLE!" : $"{Palette.TeamName(team)} LINK FULL!") : $"LINK {level}/3";
+            _linkPop.color = Color.Lerp(Palette.TeamColor(team), Color.white, 0.35f);
+            _linkPop.rectTransform.localScale = Vector3.one * 1.5f;
+            _linkPopTimer = full ? 2.2f : 1.1f;
+        }
+
+        /// <summary>DUO STRIKE: replaces the goal banner for this goal.</summary>
+        public void ShowDuoStrike(Team scorer, bool ours)
+        {
+            _bannerRoot.gameObject.SetActive(true);
+            _bannerTimer = 3f;
+            _duoTimer = 3f;
+            _banner.text = "DUO STRIKE!";
+            _banner.color = Palette.Gold;
+            _bannerSub.text = ours ? "LINKED UP - THAT GOAL COUNTS DOUBLE!" : $"{Palette.TeamName(scorer)} SCORE A DOUBLE";
+            _bannerRoot.localScale = Vector3.one * 2.6f;
+        }
+
         public void ShowGoal(Team scorer, bool ours, int? scorerId)
         {
+            if (_duoTimer > 0f) return;
+            _banner.text = "GOAL!";
             _bannerRoot.gameObject.SetActive(true);
             _bannerTimer = 2.6f;
             _banner.color = Palette.TeamColor(scorer) * 1.15f + new Color(0.2f, 0.2f, 0.2f);
@@ -176,12 +215,36 @@ namespace MFR.Game
             }
 
             UpdateSpecialPhases(sim, id);
+            UpdateLink(sim, dt);
             _status.text = Status ?? "";
 
             bool desktop = !Application.isMobilePlatform;
             _hint.text = desktop && sim.Tick < 50 * 12
                 ? "WASD move · Shift sprint · J pass · hold K shoot · L tackle · Space switch"
                 : "";
+        }
+
+        private void UpdateLink(MatchSim sim, float dt)
+        {
+            for (int team = 0; team < 2; team++)
+            {
+                int charge = sim.Links.Charge((Team)team);
+                bool active = sim.Links.IsActive((Team)team, sim);
+                for (int k = 0; k < 3; k++)
+                {
+                    var c = Palette.TeamColor((Team)team);
+                    bool on = k < charge;
+                    float pulse = charge >= 3 ? 0.75f + 0.25f * Mathf.Sin(Time.time * 10f) : 1f;
+                    _pips[team * 3 + k].color = on ? Color.Lerp(c, Color.white, 0.3f) * pulse : new Color(1f, 1f, 1f, active ? 0.28f : 0.1f);
+                }
+            }
+            if (_duoTimer > 0f) _duoTimer -= dt;
+            if (_linkPopTimer > 0f)
+            {
+                _linkPopTimer -= dt;
+                _linkPop.rectTransform.localScale = Vector3.Lerp(_linkPop.rectTransform.localScale, Vector3.one, 1f - Mathf.Exp(-10f * dt));
+                if (_linkPopTimer <= 0f) _linkPop.text = "";
+            }
         }
 
         private void UpdateSpecialPhases(MatchSim sim, int me)

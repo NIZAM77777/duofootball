@@ -1,4 +1,4 @@
-using UnityEditor;
+﻿using UnityEditor;
 using UnityEditor.Build;
 using UnityEngine;
 
@@ -31,6 +31,9 @@ namespace MFR.Editor
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64 | AndroidArchitecture.ARMv7;
             PlayerSettings.SetScriptingBackend(NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
             PlayerSettings.Android.preferredInstallLocation = AndroidPreferredInstallLocation.Auto;
+            // Classic activity entry point: our invite-link intent filter merges into UnityPlayerActivity.
+            PlayerSettings.Android.applicationEntry = AndroidApplicationEntry.Activity;
+            PlayerSettings.iOS.iOSUrlSchemes = new[] { MFR.Core.Net.InviteLink.Scheme };
 
             AssetDatabase.SaveAssets();
             Debug.Log("[MFR] Project settings applied.");

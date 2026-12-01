@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 
 namespace MFR.Game
 {
@@ -10,6 +10,8 @@ namespace MFR.Game
         private TrailRenderer _trail;
         private Vector3 _lastPos;
         private float _radius;
+        private Transform _aura;
+        private Material _auraMat;
 
         public static BallView Create(IMatchView runner, Transform parent)
         {
@@ -29,6 +31,13 @@ namespace MFR.Game
             sphere.GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
             _mesh = sphere.transform;
 
+            // DUO LINK aura: the ball glows in the colour of the pair whose link is charged.
+            _auraMat = new Material(Mat.Particles(true)) { name = "BallAura" };
+            _auraMat.mainTexture = Textures.SoftTexture();
+            var aura = Shapes.Primitive(PrimitiveType.Quad, transform, Vector3.zero, Vector3.one * _radius * 6f, _auraMat, "Aura");
+            aura.GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            _aura = aura.transform;
+
             _trail = gameObject.AddComponent<TrailRenderer>();
             _trail.time = 0.22f;
             _trail.minVertexDistance = 0.1f;
@@ -45,6 +54,34 @@ namespace MFR.Game
         }
 
         public Vector3 Position => transform.position;
+
+        private void UpdateAura()
+        {
+            var sim = _runner.Sim;
+            int? who = sim.Possession.OwnerId ?? sim.Possession.LastTouchId;
+            int charge = 0;
+            Core.Team team = Core.Team.Blue;
+            if (who is int id) { team = sim.Players[id].Team; charge = sim.Links.Charge(team); }
+            float level = charge / (float)sim.Config.LinkMaxCharge;
+            var cam = Camera.main;
+            if (cam != null) _aura.rotation = cam.transform.rotation;
+            float pulse = 1f + 0.15f * Mathf.Sin(Time.time * (6f + 8f * level));
+            _aura.localScale = Vector3.one * _radius * (3f + 4f * level) * pulse;
+            var c = Color.Lerp(Palette.TeamColor(team), Color.white, 0.25f);
+            c.a = level * 0.9f;
+            _auraMat.SetColor("_BaseColor", c);
+            _aura.gameObject.SetActive(charge > 0);
+            if (charge >= sim.Config.LinkMaxCharge)
+            {
+                var g = new Gradient();
+                g.SetKeys(new[] { new GradientColorKey(Color.white, 0), new GradientColorKey(Palette.TeamColor(team), 1) },
+                    new[] { new GradientAlphaKey(0.9f, 0), new GradientAlphaKey(0f, 1) });
+                _trail.colorGradient = g;
+                _trail.emitting = speed2(sim) > 6f && sim.Possession.OwnerId == null;
+            }
+        }
+
+        private static float speed2(Core.MatchSim sim) => new System.Numerics.Vector2(sim.Ball.Velocity.X, sim.Ball.Velocity.Z).Length();
 
         private void LateUpdate()
         {
@@ -64,6 +101,7 @@ namespace MFR.Game
             var v = _runner.Sim.Ball.Velocity;
             float speed = new System.Numerics.Vector2(v.X, v.Z).Length();
             _trail.emitting = speed > 17f && _runner.Sim.Possession.OwnerId == null;
+            UpdateAura();
             _lastPos = pos;
         }
     }

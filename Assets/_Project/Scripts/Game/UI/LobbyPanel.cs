@@ -15,7 +15,7 @@ namespace MFR.Game
         private readonly Text[] _slotName = new Text[4];
         private readonly Text[] _slotSub = new Text[4];
         private readonly Image[] _slotBg = new Image[4];
-        private Button _switch, _ready, _start, _leave;
+        private Button _switch, _ready, _start, _leave, _share, _copy;
 
         public static LobbyPanel Create(Transform parent, System.Action onClosed)
         {
@@ -28,6 +28,12 @@ namespace MFR.Game
             Ui.Place(lp._title.rectTransform, new Vector2(0.5f, 1f), new Vector2(0, -60), new Vector2(1200, 80));
             lp._code = Ui.Text("Code", t, "", 90, Palette.Gold);
             Ui.Place(lp._code.rectTransform, new Vector2(0.5f, 1f), new Vector2(0, -150), new Vector2(1200, 100));
+            // Invite: share the link through the phone's share sheet, or copy it.
+            lp._share = Ui.Button("ShareInvite", t, "SHARE INVITE LINK", new Color(0.2f, 0.65f, 0.95f), lp.ShareInvite, 32);
+            Ui.Place((RectTransform)lp._share.transform, new Vector2(1f, 1f), new Vector2(-40, -40), new Vector2(380, 80), new Vector2(1f, 1f));
+            lp._copy = Ui.Button("CopyInvite", t, "COPY LINK", new Color(0.3f, 0.35f, 0.5f), lp.CopyInvite, 30);
+            Ui.Place((RectTransform)lp._copy.transform, new Vector2(1f, 1f), new Vector2(-40, -130), new Vector2(380, 66), new Vector2(1f, 1f));
+
             lp._info = Ui.Text("Info", t, "", 30, new Color(1f, 1f, 1f, 0.75f), TextAnchor.MiddleCenter, FontStyle.Normal);
             Ui.Place(lp._info.rectTransform, new Vector2(0.5f, 1f), new Vector2(0, -255), new Vector2(1400, 40));
 
@@ -62,6 +68,30 @@ namespace MFR.Game
             return lp;
         }
 
+        private string InviteText()
+        {
+            var s = OnlineSession.Instance;
+            return InviteLink.ShareText(s.RoomCodeShown, ProfileStore.Current.Name);
+        }
+
+        private void ShareInvite()
+        {
+            var s = OnlineSession.Instance;
+            if (s == null || string.IsNullOrEmpty(s.RoomCodeShown)) return;
+            if (!Invites.Share(InviteText())) _status.text = "Invite link copied — paste it to your friend";
+        }
+
+        private void CopyInvite()
+        {
+            var s = OnlineSession.Instance;
+            if (s == null || string.IsNullOrEmpty(s.RoomCodeShown)) return;
+            Invites.Copy(InviteText());
+            Ui.SetLabel(_copy, "COPIED!");
+            _copiedTimer = 2f;
+        }
+
+        private float _copiedTimer;
+
         private void SwitchTeam()
         {
             var s = OnlineSession.Instance;
@@ -92,8 +122,8 @@ namespace MFR.Game
             _title.text = mode == MatchMode.Ranked ? "RANKED MATCH" : mode == MatchMode.Quick ? "QUICK MATCH" : "FRIENDS ROOM";
             _code.text = string.IsNullOrEmpty(s.RoomCodeShown) ? "" : "CODE  " + s.RoomCodeShown;
             if (!s.Active) _info.text = "";
-            else if (s.OverInternet) _info.text = "Over the internet · friends join with this code";
-            else if (s.IsHost) _info.text = $"Same Wi-Fi · friends join with the code, or this address: {s.HostAddress}";
+            else if (s.OverInternet) _info.text = "Over the internet · send the invite link, or share the code";
+            else if (s.IsHost) _info.text = $"Same Wi-Fi · send the invite link, or share the code (address {s.HostAddress})";
             else _info.text = "Same Wi-Fi";
             _status.text = s.Busy || !s.Active ? s.Status : (st == null ? s.Status : "");
 
@@ -111,6 +141,10 @@ namespace MFR.Game
             }
 
             bool friends = mode == MatchMode.Friends;
+            bool canInvite = s.Active && !string.IsNullOrEmpty(s.RoomCodeShown) && mode == MatchMode.Friends;
+            _share.gameObject.SetActive(canInvite);
+            _copy.gameObject.SetActive(canInvite);
+            if (_copiedTimer > 0f) { _copiedTimer -= Time.unscaledDeltaTime; if (_copiedTimer <= 0f) Ui.SetLabel(_copy, "COPY LINK"); }
             _switch.gameObject.SetActive(s.Active && st != null && !st.InMatch);
             _ready.gameObject.SetActive(friends && st != null && me >= 0);
             if (friends && st != null && me >= 0) Ui.SetLabel(_ready, st.Slots[me].Ready ? "NOT READY" : "READY");

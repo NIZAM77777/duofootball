@@ -242,6 +242,9 @@ namespace MFR.Core.Net
             sim.TackleAttempted += id => _events.Add(new SimEvent(SimEventType.TackleAttempt, id));
             sim.BallHitPost += () => _events.Add(new SimEvent(SimEventType.Post, 0));
             sim.BallHitWall += () => _events.Add(new SimEvent(SimEventType.Wall, 0));
+            sim.LinkCharged += (team, level) => _events.Add(new SimEvent(SimEventType.LinkCharge, (int)team, level));
+            sim.LinkAbsorbed += team => _events.Add(new SimEvent(SimEventType.LinkAbsorb, (int)team));
+            sim.DuoStrike += team => _events.Add(new SimEvent(SimEventType.DuoStrike, (int)team));
         }
 
         /// <summary>Advances the server by real time: fixed 50 Hz ticks, at most five per call.</summary>

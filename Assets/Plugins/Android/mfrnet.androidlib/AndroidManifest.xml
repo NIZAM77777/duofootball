@@ -5,5 +5,15 @@
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <application>
+        <!-- Invite links: minifootballrivals://join/K7PQ2M opens the game straight into the room. -->
+        <activity android:name="com.unity3d.player.UnityPlayerActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="minifootballrivals" android:host="join" />
+            </intent-filter>
+        </activity>
+    </application>
 </manifest>
-

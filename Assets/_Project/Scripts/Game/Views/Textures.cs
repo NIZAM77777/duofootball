@@ -119,6 +119,26 @@ namespace MFR.Game
             return _softSprite = Sprite.Create(_soft, new Rect(0, 0, 64, 64), new Vector2(0.5f, 0.5f), 100f);
         }
 
+        private static Texture2D _beam;
+
+        /// <summary>A horizontal band, bright in the middle and soft at the edges (for the DUO LINK beam).</summary>
+        public static Texture2D BeamTexture()
+        {
+            if (_beam != null) return _beam;
+            int w = 8, h = 64;
+            var t = New(w, h, "beam", false, TextureWrapMode.Clamp);
+            var px = new Color32[w * h];
+            for (int y = 0; y < h; y++)
+            {
+                float d = Mathf.Abs(y / (float)(h - 1) * 2f - 1f);
+                float a = Mathf.Exp(-d * d * 6f);
+                for (int x = 0; x < w; x++) px[y * w + x] = new Color(1f, 1f, 1f, a);
+            }
+            t.SetPixels32(px);
+            t.Apply(false);
+            return _beam = t;
+        }
+
         public static Texture2D SoftTexture()
         {
             SoftSprite();

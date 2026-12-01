@@ -169,6 +169,9 @@ namespace MFR.Game
                 case SimEventType.TackleAttempt: _feedback.TackleAttempt(e.A); break;
                 case SimEventType.Tackle: _feedback.Tackle(e.A, e.B); break;
                 case SimEventType.Post: _feedback.Post(); break;
+                case SimEventType.LinkCharge: _feedback.LinkCharge((Team)e.A, e.B, Hud); break;
+                case SimEventType.LinkAbsorb: _feedback.LinkAbsorb((Team)e.A); break;
+                case SimEventType.DuoStrike: _feedback.DuoStrike((Team)e.A, Hud); break;
             }
         }
 

@@ -1,4 +1,4 @@
-using MFR.Core;
+﻿using MFR.Core;
 using MFR.Core.Net;
 using UnityEngine;
 
@@ -15,6 +15,7 @@ namespace MFR.Game
         public GoalNet NetBlue, NetRed;
         public FxSpawner Fx;
         public MatchCamera Camera;
+        public LinkBeamView[] Links;
 
         public static MatchWorld Build(MatchConfig config, IMatchView view, Loadout[] looks)
         {
@@ -30,6 +31,7 @@ namespace MFR.Game
             for (int i = 0; i < 4; i++)
                 w.Footballers[i] = FootballerView.Create(view, i, view.Sim.Players[i].Team, looks[i], w.Root);
             w.Ball = BallView.Create(view, w.Root);
+            w.Links = new[] { LinkBeamView.Create(view, Team.Blue, w.Root), LinkBeamView.Create(view, Team.Red, w.Root) };
             w.Fx = FxSpawner.Create(w.Root);
             w.Camera = MatchCamera.Create();
             return w;
@@ -75,6 +77,36 @@ namespace MFR.Game
         }
 
         public void TackleAttempt(int id) => _w.Footballers[id].PlayTackle();
+
+        /// <summary>DUO LINK charged up a level.</summary>
+        public void LinkCharge(Team team, int level, HudController hud)
+        {
+            AudioDirector.Instance?.PlayLinkCharge(level);
+            if (_isLocalTeam(team)) Haptics.Play(level >= _view.Sim.Config.LinkMaxCharge ? Haptics.Strength.Medium : Haptics.Strength.Light);
+            hud?.ShowLinkCharge(team, level, _isLocalTeam(team));
+            if (level >= _view.Sim.Config.LinkMaxCharge) _w.Crowd.Excite(0.7f);
+        }
+
+        /// <summary>A pair's DUO LINK soaked up an opponent's ball.</summary>
+        public void LinkAbsorb(Team team)
+        {
+            _w.Links[(int)team].Flash();
+            AudioDirector.Instance?.PlayLinkAbsorb();
+            _w.Fx.TackleFlash(_view.BallPosition - Vector3.up * 0.5f);
+            _w.Crowd.Excite(0.5f);
+        }
+
+        /// <summary>DUO STRIKE: a goal at full charge — double points, double party.</summary>
+        public void DuoStrike(Team team, HudController hud)
+        {
+            AudioDirector.Instance?.PlayDuoStrike();
+            var c = _view.Sim.Geometry.GoalCenter(team.Other());
+            var mouth = new Vector3(c.X, 0.4f, c.Y);
+            _w.Fx.Confetti(mouth, Color.white);
+            _w.Fx.Confetti(mouth + Vector3.up, Palette.Gold);
+            _w.Camera.Shake(0.6f);
+            hud?.ShowDuoStrike(team, _isLocalTeam(team));
+        }
 
         public void Tackle(int tackler, int victim)
         {

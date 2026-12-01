@@ -88,6 +88,9 @@ namespace MFR.Game
             Shot("3-countdown");
             yield return new WaitForSecondsRealtime(0.4f);
             yield return new WaitForSecondsRealtime(5f);
+            PracticeMatchController.Current?.Sim.Links.SetCharge(MFR.Core.Team.Blue, 3);
+            PracticeMatchController.Current?.Sim.Links.SetCharge(MFR.Core.Team.Red, 1);
+            yield return new WaitForSecondsRealtime(0.3f);
             Shot("4-play");
             yield return new WaitForSecondsRealtime(0.4f);
             yield return new WaitForSecondsRealtime(4f);

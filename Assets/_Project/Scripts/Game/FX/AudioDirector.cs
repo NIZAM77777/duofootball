@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 
 namespace MFR.Game
 {
@@ -8,7 +8,8 @@ namespace MFR.Game
         public static AudioDirector Instance { get; private set; }
 
         private AudioSource _sfx, _crowd, _music;
-        private AudioClip _kick, _pass, _post, _net, _whistle, _whistleLong, _roar, _click, _tackle;
+        private AudioClip _kick, _pass, _post, _net, _whistle, _whistleLong, _roar, _click, _tackle, _absorb, _duo;
+        private AudioClip[] _link;
         private float _crowdTarget = 0.35f;
 
         public static AudioDirector Ensure()
@@ -41,6 +42,9 @@ namespace MFR.Game
             _roar = SynthAudio.Roar();
             _click = SynthAudio.Click();
             _tackle = SynthAudio.Tackle();
+            _link = new[] { SynthAudio.LinkChime(1), SynthAudio.LinkChime(2), SynthAudio.LinkChime(3) };
+            _absorb = SynthAudio.LinkAbsorb();
+            _duo = SynthAudio.DuoStrike();
             _crowd.clip = SynthAudio.CrowdLoop();
             _music.clip = SynthAudio.MenuMusic();
             ApplySettings();
@@ -92,6 +96,9 @@ namespace MFR.Game
         public void PlayFullTime() => One(_whistleLong, 0.7f);
         public void PlayRoar() { One(_roar, 1f); Excite(1f); }
         public void PlayClick() => One(_click, 0.5f);
+        public void PlayLinkCharge(int level) => One(_link[Mathf.Clamp(level, 1, 3) - 1], 0.8f);
+        public void PlayLinkAbsorb() => One(_absorb, 0.9f);
+        public void PlayDuoStrike() { One(_duo, 1f); Excite(1f); }
         public void PlayTackle() => One(_tackle, 0.8f, Random.Range(0.9f, 1.1f));
 
         public void SetPaused(bool paused)

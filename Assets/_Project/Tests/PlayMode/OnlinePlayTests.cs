@@ -1,4 +1,4 @@
-using System.Collections;
+﻿using System.Collections;
 using MFR.Core;
 using MFR.Core.Net;
 using MFR.Net;
@@ -121,6 +121,37 @@ namespace MFR.Game.Tests
             var rows = GameObject.Find("Rows");
             Assert.That(rows, Is.Not.Null);
             Assert.That(rows.GetComponent<Text>().text, Does.Contain("online services").Or.Contain("ranked"));
+        }
+    
+        [UnityTest]
+        public IEnumerator CopiedInviteLink_OffersOneTapJoin()
+        {
+            SceneManager.LoadScene(SceneFlow.MenuScene);
+            yield return Until(() => MainMenu.Current != null, 5f);
+            GUIUtility.systemCopyBuffer = InviteLink.ShareText("K7PQ2M", "Kai");
+            MainMenu.Current.OpenFriends();
+            yield return null;
+            var paste = System.Array.Find(Object.FindObjectsByType<Button>(FindObjectsSortMode.None), b => b.name == "PasteInvite");
+            Assert.That(paste, Is.Not.Null);
+            Assert.That(paste.gameObject.activeInHierarchy, Is.True);
+            Assert.That(paste.GetComponentInChildren<Text>().text, Does.Contain("K7PQ2M"));
+        }
+
+        [UnityTest]
+        public IEnumerator HostedFriendsRoom_ShowsShareInvite()
+        {
+            SceneManager.LoadScene(SceneFlow.MenuScene);
+            yield return Until(() => MainMenu.Current != null, 5f);
+            MainMenu.PrepareOnline();
+            var s = OnlineSession.Ensure();
+            s.Host(MatchMode.Friends, 1);
+            MainMenu.Current.OpenLobby();
+            yield return Until(() => s.Client?.LobbyState != null, 10f);
+            yield return null;
+            var share = System.Array.Find(Object.FindObjectsByType<Button>(FindObjectsSortMode.None), b => b.name == "CopyInvite");
+            Assert.That(share, Is.Not.Null);
+            share.onClick.Invoke();
+            Assert.That(InviteLink.Parse(GUIUtility.systemCopyBuffer), Is.EqualTo(s.RoomCodeShown));
         }
     }
 }
