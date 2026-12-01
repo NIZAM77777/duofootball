@@ -20,6 +20,8 @@ namespace MFR.Core
         public int ScoreBlue;
         public int ScoreRed;
         public MatchStats Stats;
+        /// <summary>Penalty shootout goals when a ranked draw went to penalties, else null.</summary>
+        public int? ShootoutBlue, ShootoutRed;
         public bool IsDraw => Winner == null;
     }
 
@@ -35,6 +37,10 @@ namespace MFR.Core
         public readonly PossessionRules Possession = new PossessionRules();
         public readonly MatchStats Stats = new MatchStats();
         public readonly int Seed;
+        public readonly MatchOptions Options;
+        public Shootout Shootout { get; private set; }
+
+        public const byte NormalTime = 0, ExtraTime = 1, Penalties = 2;
 
         private readonly PlayerSim[] _players;
         private int _ticksRemaining;
@@ -65,8 +71,9 @@ namespace MFR.Core
         public event Action<MatchPhase> PhaseChanged;
         public event Action<MatchResult> FullTime;
 
-        public MatchSim(MatchConfig c, int seed)
+        public MatchSim(MatchConfig c, int seed, MatchOptions options = null)
         {
+            Options = options ?? new MatchOptions();
             Config = c ?? throw new ArgumentNullException(nameof(c));
             Geometry = new PitchGeometry(c);
             Seed = seed;
@@ -105,6 +112,15 @@ namespace MFR.Core
             s.BallPos = Ball.Position;
             s.BallVel = Ball.Velocity;
             s.Extra = ExtraState;
+            if (Shootout != null)
+            {
+                var so = Shootout;
+                s.SoGoalsBlue = (byte)so.Goals[0]; s.SoGoalsRed = (byte)so.Goals[1];
+                s.SoKicksBlue = (byte)so.Kicks[0]; s.SoKicksRed = (byte)so.Kicks[1];
+                s.SoKickingTeam = (byte)so.KickingTeam; s.SoStage = (byte)so.Stage;
+                s.SoKicker = (byte)so.KickerId; s.SoKeeper = (byte)so.KeeperId;
+                s.SoDive = (sbyte)so.DiveSide; s.SoLastScored = so.LastScored; s.SoTimer = so.StageTimer;
+            }
             for (int i = 0; i < _players.Length; i++)
             {
                 var p = _players[i];
@@ -140,6 +156,16 @@ namespace MFR.Core
             Ball.Position = s.BallPos;
             Ball.Velocity = s.BallVel;
             ExtraState = s.Extra;
+            if (ExtraState == Penalties)
+            {
+                if (Shootout == null) Shootout = new Shootout();
+                var so = Shootout;
+                so.Goals[0] = s.SoGoalsBlue; so.Goals[1] = s.SoGoalsRed;
+                so.Kicks[0] = s.SoKicksBlue; so.Kicks[1] = s.SoKicksRed;
+                so.KickingTeam = (Team)s.SoKickingTeam; so.Stage = (ShootoutStage)s.SoStage;
+                so.KickerId = s.SoKicker; so.KeeperId = s.SoKeeper; so.DiveSide = s.SoDive;
+                so.LastScored = s.SoLastScored; so.StageTimer = s.SoTimer;
+            }
             for (int i = 0; i < _players.Length; i++)
             {
                 var p = _players[i];
@@ -162,7 +188,8 @@ namespace MFR.Core
         private void EndMatchFromSnapshot()
         {
             Team? winner = ScoreBlue > ScoreRed ? Team.Blue : ScoreRed > ScoreBlue ? Team.Red : (Team?)null;
-            Result = new MatchResult { Winner = winner, ScoreBlue = ScoreBlue, ScoreRed = ScoreRed, Stats = Stats };
+            if (Shootout != null && Shootout.Decided(Config.ShootoutKicks) is Team so) winner = so;
+            Result = new MatchResult { Winner = winner, ScoreBlue = ScoreBlue, ScoreRed = ScoreRed, Stats = Stats, ShootoutBlue = Shootout?.Goals[0], ShootoutRed = Shootout?.Goals[1] };
             FullTime?.Invoke(Result);
         }
 
@@ -228,6 +255,10 @@ namespace MFR.Core
                     if (PhaseTimer <= 1e-5f) SetupKickoff(KickoffTeam);
                     break;
 
+                case MatchPhase.Shootout:
+                    StepShootout(inputs, dt);
+                    break;
+
                 case MatchPhase.FullTime:
                     break;
             }
@@ -268,12 +299,28 @@ namespace MFR.Core
                 LastGoalTeam = scorer;
                 KickoffTeam = against;
                 GoalScored?.Invoke(scorer);
-                if (_ticksRemaining <= 0) EndMatch();
+                if (ExtraState == ExtraTime) EndMatch(); // golden goal
+                else if (_ticksRemaining <= 0) TimeUp();
                 else SetPhase(MatchPhase.GoalScored, Config.CelebrationSeconds);
                 return;
             }
 
-            if (_ticksRemaining <= 0) EndMatch();
+            if (_ticksRemaining <= 0) TimeUp();
+        }
+
+        /// <summary>The clock ran out in open play: full time, or (ranked, level) extra time, then penalties.</summary>
+        private void TimeUp()
+        {
+            bool level = ScoreBlue == ScoreRed;
+            if (!Options.ResolveDraws || !level) { EndMatch(); return; }
+            if (ExtraState == NormalTime)
+            {
+                ExtraState = ExtraTime;
+                _ticksRemaining = (int)Math.Round(Config.ExtraTimeSeconds / Config.Dt);
+                SetupKickoff(KickoffTeam.Other());
+                return;
+            }
+            StartShootout();
         }
 
         private void DoActions(PlayerSim p, in PlayerInput input, float dt)
@@ -324,10 +371,134 @@ namespace MFR.Core
             KickedBy?.Invoke(p.Id, kind);
         }
 
+        private void StartShootout()
+        {
+            ExtraState = Penalties;
+            Shootout = new Shootout { KickingTeam = Team.Blue };
+            Possession.Reset();
+            SetPhase(MatchPhase.Shootout, 0f);
+            SetupPenalty();
+        }
+
+        /// <summary>Places the kicker behind the ball on the spot, the keeper on the line and everyone else aside.</summary>
+        private void SetupPenalty()
+        {
+            var so = Shootout;
+            Team kicking = so.KickingTeam;
+            Team keeping = kicking.Other();
+            so.KickerId = Shootout.PlayerFor(kicking, so.Kicks[(int)kicking]);
+            so.KeeperId = Shootout.PlayerFor(keeping, so.Kicks[(int)kicking]);
+            so.Stage = ShootoutStage.Setup;
+            so.StageTimer = Config.ShootoutSetupSeconds;
+            so.DiveSide = 0;
+            float attack = kicking.AttackSign();
+            float spotX = attack * (Geometry.HalfLength - Config.PenaltyDistance);
+            for (int i = 0; i < _players.Length; i++)
+            {
+                var p = _players[i];
+                p.Vel = Vector2.Zero;
+                p.StunTimer = 0f;
+                p.KickLockout = 0f;
+                p.ShootCharge = 0f;
+                p.TackleCooldown = Config.TackleCooldown;
+                if (i == so.KickerId)
+                {
+                    p.Pos = new Vector2(spotX - attack * Config.DribbleOffset, 0f);
+                    p.Facing = new Vector2(attack, 0f);
+                }
+                else if (i == so.KeeperId)
+                {
+                    p.Pos = new Vector2(attack * (Geometry.HalfLength - 0.5f), 0f);
+                    p.Facing = new Vector2(-attack, 0f);
+                }
+                else
+                {
+                    p.Pos = new Vector2(-attack * 2f + (i % 2 == 0 ? -1f : 1f), p.Team == Team.Blue ? -Geometry.HalfWidth + 1f : Geometry.HalfWidth - 1f);
+                    p.Facing = new Vector2(attack, 0f);
+                }
+            }
+            Ball.Place(new Vector3(spotX, Config.BallRadius, 0f));
+            Possession.GiveTo(so.KickerId);
+            KickoffCount++; // views snap instead of sliding
+        }
+
+        private void StepShootout(PlayerInput[] inputs, float dt)
+        {
+            var so = Shootout;
+            var kicker = _players[so.KickerId];
+            var keeper = _players[so.KeeperId];
+            so.StageTimer -= dt;
+            switch (so.Stage)
+            {
+                case ShootoutStage.Setup:
+                    if (so.StageTimer <= 0f) { so.Stage = ShootoutStage.Aim; so.StageTimer = Config.ShootoutAimSeconds; }
+                    break;
+
+                case ShootoutStage.Aim:
+                {
+                    var input = inputs[so.KickerId];
+                    bool timeout = so.StageTimer <= 0f;
+                    if (input.ShootHeld && !timeout)
+                    {
+                        kicker.ShootCharge = Math.Min(Config.ShotChargeTime, kicker.ShootCharge + dt);
+                        break;
+                    }
+                    if (kicker.ShootCharge <= 0f && !timeout) break;
+                    if (timeout) kicker.ShootCharge = Math.Max(kicker.ShootCharge, Config.ShotChargeTime * 0.4f);
+                    // The keeper commits to a side as the ball is struck.
+                    float dive = inputs[so.KeeperId].Move.Y;
+                    so.DiveSide = dive > 0.3f ? 1 : dive < -0.3f ? -1 : 0;
+                    keeper.Pos = new Vector2(keeper.Pos.X, so.DiveSide * Config.KeeperDive);
+                    var v = Actions.ShotVelocity(kicker, kicker.ShootCharge, Geometry, Config, input.Move, input.AimOffset);
+                    Possession.Kick(kicker, Ball, v, Config);
+                    kicker.KickLockout = Config.ShootoutFlightSeconds;
+                    Stats.Shots[(int)kicker.Team]++;
+                    Kicked?.Invoke();
+                    KickedBy?.Invoke(kicker.Id, KickKind.Shot);
+                    so.Stage = ShootoutStage.Flight;
+                    so.StageTimer = Config.ShootoutFlightSeconds;
+                    break;
+                }
+
+                case ShootoutStage.Flight:
+                {
+                    var r = Possession.StepLooseBall(Ball, _players, Geometry, Config, dt);
+                    if (r.HitPost) BallHitPost?.Invoke();
+                    Possession.Update(Ball, _players, Config, dt);
+                    bool saved = Possession.OwnerId == keeper.Id;
+                    bool scored = r.GoalAgainst == keeper.Team;
+                    float speed = new Vector2(Ball.Velocity.X, Ball.Velocity.Z).Length();
+                    if (scored || saved || so.StageTimer <= 0f || (speed < 0.5f && Ball.Position.Y <= Config.BallRadius + 0.01f))
+                    {
+                        Possession.Release();
+                        so.LastScored = scored;
+                        so.Kicks[(int)so.KickingTeam]++;
+                        if (scored)
+                        {
+                            so.Goals[(int)so.KickingTeam]++;
+                            LastGoalTeam = so.KickingTeam;
+                            GoalScored?.Invoke(so.KickingTeam);
+                        }
+                        so.Stage = ShootoutStage.Result;
+                        so.StageTimer = Config.ShootoutResultSeconds;
+                    }
+                    break;
+                }
+
+                case ShootoutStage.Result:
+                    if (so.StageTimer > 0f) break;
+                    if (so.Decided(Config.ShootoutKicks) != null) { EndMatch(); break; }
+                    so.KickingTeam = so.KickingTeam.Other();
+                    SetupPenalty();
+                    break;
+            }
+        }
+
         private void EndMatch()
         {
             Team? winner = ScoreBlue > ScoreRed ? Team.Blue : ScoreRed > ScoreBlue ? Team.Red : (Team?)null;
-            Result = new MatchResult { Winner = winner, ScoreBlue = ScoreBlue, ScoreRed = ScoreRed, Stats = Stats };
+            if (Shootout != null && Shootout.Decided(Config.ShootoutKicks) is Team so) winner = so;
+            Result = new MatchResult { Winner = winner, ScoreBlue = ScoreBlue, ScoreRed = ScoreRed, Stats = Stats, ShootoutBlue = Shootout?.Goals[0], ShootoutRed = Shootout?.Goals[1] };
             SetPhase(MatchPhase.FullTime, 0f);
             FullTime?.Invoke(Result);
         }

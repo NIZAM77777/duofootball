@@ -131,7 +131,11 @@ namespace MFR.Core.Net
         public int KickoffCount;
         public sbyte Owner = -1, LastTouch = -1, LastScorer = -1, LastGoalTeam = -1;
         public System.Numerics.Vector3 BallPos, BallVel;
-        public byte Extra; // phase 3: extra-time / shootout state
+        public byte Extra; // 0 normal, 1 extra time, 2 shootout
+        public byte SoGoalsBlue, SoGoalsRed, SoKicksBlue, SoKicksRed, SoKickingTeam, SoStage, SoKicker, SoKeeper;
+        public sbyte SoDive;
+        public bool SoLastScored;
+        public float SoTimer;
         public readonly PlayerState[] Players = { new PlayerState(), new PlayerState(), new PlayerState(), new PlayerState() };
         public readonly short[] Shots = new short[2], Passes = new short[2], Tackles = new short[2];
         public readonly List<SimEvent> Events = new List<SimEvent>();

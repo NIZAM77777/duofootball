@@ -111,7 +111,7 @@ namespace MFR.Core.Net
         {
             var config = MatchConfig.Default;
             config.MatchSeconds = st.MatchSeconds;
-            Sim = new MatchSim(config, st.Seed);
+            Sim = new MatchSim(config, st.Seed, new MatchOptions { ResolveDraws = st.Mode == MatchMode.Ranked });
             Mode = st.Mode;
             MySlot = st.YourSlot;
             PredictedPlayer = MySlot >= 0 ? new PlayerSim(MySlot, Sim.Players[MySlot].Team, config) : null;

@@ -167,7 +167,7 @@ namespace MFR.Core.Net
             var config = MatchConfig.Default;
             config.MatchSeconds = MatchSeconds;
             _matchSeed = _rng.Next();
-            Sim = new MatchSim(config, _matchSeed);
+            Sim = new MatchSim(config, _matchSeed, new MatchOptions { ResolveDraws = Lobby.Mode == MatchMode.Ranked });
             _bots = new BotBrain[4];
             for (int i = 0; i < 4; i++) _bots[i] = new BotBrain(i, DifficultyProfile.For(BotDifficulty), _matchSeed + i * 13);
             foreach (var s in _slots) s.Reset();

@@ -40,6 +40,7 @@ namespace MFR.Core
 
         public PlayerInput Think(MatchSim m, float dt)
         {
+            if (m.Phase == MatchPhase.Shootout) return ShootoutInput(m, dt);
             if (m.Phase != MatchPhase.Playing)
             {
                 _charging = false;
@@ -70,6 +71,35 @@ namespace MFR.Core
             // A role that no longer fits the facts is dropped at once only for the dangerous case:
             // the ball got loose or changed teams and we are still "supporting".
             return RoleInput(m, me, c, owner, dt);
+        }
+
+        private int _penaltyKey = -1;
+        private float _penaltyAim, _penaltyCharge, _penaltyDive;
+
+        /// <summary>Penalties: the kicker picks a corner and power; the keeper guesses a side.</summary>
+        private PlayerInput ShootoutInput(MatchSim m, float dt)
+        {
+            var so = m.Shootout;
+            if (so == null || so.Stage != ShootoutStage.Aim) return default;
+            int key = so.Kicks[0] * 2 + so.Kicks[1];
+            if (key != _penaltyKey)
+            {
+                _penaltyKey = key;
+                double r = _rng.NextDouble();
+                _penaltyAim = r < 0.42 ? -1f : r < 0.84 ? 1f : 0f;
+                _penaltyCharge = Rand(0.35f, 0.8f) * m.Config.ShotChargeTime;
+                double d = _rng.NextDouble();
+                _penaltyDive = d < 0.4 ? -1f : d < 0.8 ? 1f : 0f;
+            }
+            if (so.KickerId == PlayerId)
+            {
+                var me = m.Players[PlayerId];
+                // Hesitate for the reaction delay, charge, then release.
+                bool charging = me.ShootCharge + 1e-5f < _penaltyCharge;
+                return new PlayerInput { Move = new System.Numerics.Vector2(0f, _penaltyAim), ShootHeld = charging, AimOffset = Rand(-Profile.AimError, Profile.AimError) * 0.3f };
+            }
+            if (so.KeeperId == PlayerId) return new PlayerInput { Move = new System.Numerics.Vector2(0f, _penaltyDive) };
+            return default;
         }
 
         private Role DecideRole(MatchSim m, PlayerSim me, int? owner)

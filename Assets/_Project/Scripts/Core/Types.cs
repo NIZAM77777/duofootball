@@ -4,7 +4,7 @@ namespace MFR.Core
 {
     public enum Team { Blue, Red }
 
-    public enum MatchPhase { Countdown, Playing, GoalScored, FullTime }
+    public enum MatchPhase { Countdown, Playing, GoalScored, FullTime, Shootout }
 
     public enum Difficulty { Easy, Normal, Hard }
 

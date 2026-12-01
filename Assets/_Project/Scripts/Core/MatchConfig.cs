@@ -72,6 +72,16 @@ namespace MFR.Core
         public float GoalAreaWidth = 10f;
         public float KeeperReach = 1.3f;
 
+        // Ranked draw resolution
+        public float ExtraTimeSeconds = 60f;
+        public int ShootoutKicks = 3;
+        public float PenaltyDistance = 6f;
+        public float KeeperDive = 1.5f;
+        public float ShootoutSetupSeconds = 1.2f;
+        public float ShootoutAimSeconds = 4f;
+        public float ShootoutFlightSeconds = 2.5f;
+        public float ShootoutResultSeconds = 1.5f;
+
         // Control switching
         public float SwitchHysteresis = 0.4f;
         public float SwitchHold = 1.5f;

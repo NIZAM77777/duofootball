@@ -205,6 +205,8 @@ namespace MFR.Core.Net
             w.Write(s.Owner); w.Write(s.LastTouch); w.Write(s.LastScorer); w.Write(s.LastGoalTeam);
             W(w, s.BallPos); W(w, s.BallVel);
             w.Write(s.Extra);
+            w.Write(s.SoGoalsBlue); w.Write(s.SoGoalsRed); w.Write(s.SoKicksBlue); w.Write(s.SoKicksRed);
+            w.Write(s.SoKickingTeam); w.Write(s.SoStage); w.Write(s.SoKicker); w.Write(s.SoKeeper); w.Write(s.SoDive); w.Write(s.SoLastScored); w.Write(s.SoTimer);
             foreach (var p in s.Players)
             {
                 W(w, p.Pos); W(w, p.Vel); W(w, p.Facing);
@@ -231,6 +233,8 @@ namespace MFR.Core.Net
             s.Owner = r.ReadSByte(); s.LastTouch = r.ReadSByte(); s.LastScorer = r.ReadSByte(); s.LastGoalTeam = r.ReadSByte();
             s.BallPos = R3(r); s.BallVel = R3(r);
             s.Extra = r.ReadByte();
+            s.SoGoalsBlue = r.ReadByte(); s.SoGoalsRed = r.ReadByte(); s.SoKicksBlue = r.ReadByte(); s.SoKicksRed = r.ReadByte();
+            s.SoKickingTeam = r.ReadByte(); s.SoStage = r.ReadByte(); s.SoKicker = r.ReadByte(); s.SoKeeper = r.ReadByte(); s.SoDive = r.ReadSByte(); s.SoLastScored = r.ReadBoolean(); s.SoTimer = r.ReadSingle();
             foreach (var p in s.Players)
             {
                 p.Pos = R2(r); p.Vel = R2(r); p.Facing = R2(r);
