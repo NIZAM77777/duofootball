@@ -87,6 +87,88 @@ namespace MFR.Core
             for (int i = 0; i < _players.Length; i++) _players[i].ShootCharge = 0f;
         }
 
+        /// <summary>Copies the full match state into a snapshot (server side).</summary>
+        public void CaptureSnapshot(Net.MatchSnapshot s)
+        {
+            s.Tick = Tick;
+            s.Phase = Phase;
+            s.PhaseTimer = PhaseTimer;
+            s.TicksRemaining = _ticksRemaining;
+            s.ScoreBlue = (byte)ScoreBlue;
+            s.ScoreRed = (byte)ScoreRed;
+            s.KickoffTeam = KickoffTeam;
+            s.KickoffCount = KickoffCount;
+            s.Owner = (sbyte)(Possession.OwnerId ?? -1);
+            s.LastTouch = (sbyte)(Possession.LastTouchId ?? -1);
+            s.LastScorer = (sbyte)(LastScorerId ?? -1);
+            s.LastGoalTeam = (sbyte)(LastGoalTeam.HasValue ? (int)LastGoalTeam.Value : -1);
+            s.BallPos = Ball.Position;
+            s.BallVel = Ball.Velocity;
+            s.Extra = ExtraState;
+            for (int i = 0; i < _players.Length; i++)
+            {
+                var p = _players[i];
+                var d = s.Players[i];
+                d.Pos = p.Pos; d.Vel = p.Vel; d.Facing = p.Facing;
+                d.Stamina = p.Stamina; d.StunTimer = p.StunTimer; d.TackleCooldown = p.TackleCooldown;
+                d.KickLockout = p.KickLockout; d.ShootCharge = p.ShootCharge;
+                d.Sprinting = p.IsSprinting; d.Exhausted = p.Exhausted;
+            }
+            for (int t = 0; t < 2; t++)
+            {
+                s.Shots[t] = (short)Stats.Shots[t];
+                s.Passes[t] = (short)Stats.Passes[t];
+                s.Tackles[t] = (short)Stats.Tackles[t];
+            }
+        }
+
+        /// <summary>Overwrites this sim with a snapshot (client mirror). Raises PhaseChanged/FullTime if they changed.</summary>
+        public void ApplySnapshot(Net.MatchSnapshot s)
+        {
+            var oldPhase = Phase;
+            Tick = s.Tick;
+            Phase = s.Phase;
+            PhaseTimer = s.PhaseTimer;
+            _ticksRemaining = s.TicksRemaining;
+            ScoreBlue = s.ScoreBlue;
+            ScoreRed = s.ScoreRed;
+            KickoffTeam = s.KickoffTeam;
+            KickoffCount = s.KickoffCount;
+            Possession.Restore(s.Owner >= 0 ? s.Owner : (int?)null, s.LastTouch >= 0 ? s.LastTouch : (int?)null);
+            LastScorerId = s.LastScorer >= 0 ? s.LastScorer : (int?)null;
+            LastGoalTeam = s.LastGoalTeam >= 0 ? (Team)s.LastGoalTeam : (Team?)null;
+            Ball.Position = s.BallPos;
+            Ball.Velocity = s.BallVel;
+            ExtraState = s.Extra;
+            for (int i = 0; i < _players.Length; i++)
+            {
+                var p = _players[i];
+                var d = s.Players[i];
+                p.Pos = d.Pos; p.Vel = d.Vel; p.Facing = d.Facing;
+                p.Stamina = d.Stamina; p.StunTimer = d.StunTimer; p.TackleCooldown = d.TackleCooldown;
+                p.KickLockout = d.KickLockout; p.ShootCharge = d.ShootCharge;
+                p.IsSprinting = d.Sprinting; p.Exhausted = d.Exhausted;
+            }
+            for (int t = 0; t < 2; t++)
+            {
+                Stats.Shots[t] = s.Shots[t];
+                Stats.Passes[t] = s.Passes[t];
+                Stats.Tackles[t] = s.Tackles[t];
+            }
+            if (Phase == MatchPhase.FullTime && Result == null) EndMatchFromSnapshot();
+            if (Phase != oldPhase) PhaseChanged?.Invoke(Phase);
+        }
+
+        private void EndMatchFromSnapshot()
+        {
+            Team? winner = ScoreBlue > ScoreRed ? Team.Blue : ScoreRed > ScoreBlue ? Team.Red : (Team?)null;
+            Result = new MatchResult { Winner = winner, ScoreBlue = ScoreBlue, ScoreRed = ScoreRed, Stats = Stats };
+            FullTime?.Invoke(Result);
+        }
+
+        /// <summary>Extra state for ranked draw resolution (phase 3), carried in snapshots.</summary>
+        public byte ExtraState { get; private set; }
+
         public int ScoreOf(Team t) => t == Team.Blue ? ScoreBlue : ScoreRed;
 
         /// <summary>Puts everyone on their kickoff spots and starts the countdown.</summary>

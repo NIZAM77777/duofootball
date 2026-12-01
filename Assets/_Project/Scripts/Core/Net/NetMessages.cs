@@ -1,0 +1,163 @@
+using System.Collections.Generic;
+
+namespace MFR.Core.Net
+{
+    public enum MatchMode : byte { Practice, Quick, Friends, Ranked }
+
+    public enum MessageType : byte
+    {
+        Hello = 1,
+        LobbyState = 2,
+        TeamPick = 3,
+        Ready = 4,
+        StartMatch = 5,
+        Input = 6,
+        Snapshot = 7,
+        Leave = 8,
+        Kick = 9,
+        BackToLobby = 10,
+    }
+
+    /// <summary>The cosmetic choices a player shows to others (indices into CosmeticCatalog).</summary>
+    public struct Loadout
+    {
+        public byte HairStyle, HairColor, Skin, KitPattern, Boots, Accessory;
+    }
+
+    public abstract class NetMessage
+    {
+        public abstract MessageType Type { get; }
+    }
+
+    /// <summary>Client → server on connect. Token lets a dropped player reclaim their slot.</summary>
+    public sealed class HelloMessage : NetMessage
+    {
+        public override MessageType Type => MessageType.Hello;
+        public string Name = "";
+        public long Token;
+        public int Rating = 1000;
+        public Loadout Loadout;
+        public string RoomCode = "";
+    }
+
+    public sealed class LobbySlot
+    {
+        public bool Occupied;
+        public bool Connected;
+        public bool Ready;
+        public string Name = "";
+        public int Rating = 1000;
+        public Loadout Loadout;
+        // Server-only, never sent.
+        public long Token;
+        public int ConnId = -1;
+    }
+
+    /// <summary>Server → each client: the room as that client sees it.</summary>
+    public sealed class LobbyStateMessage : NetMessage
+    {
+        public override MessageType Type => MessageType.LobbyState;
+        public string RoomCode = "";
+        public MatchMode Mode;
+        public byte Minutes = 3;
+        public sbyte YourSlot = -1;
+        public bool InMatch;
+        public readonly LobbySlot[] Slots = { new LobbySlot(), new LobbySlot(), new LobbySlot(), new LobbySlot() };
+    }
+
+    public sealed class TeamPickMessage : NetMessage
+    {
+        public override MessageType Type => MessageType.TeamPick;
+        public Team Team;
+    }
+
+    public sealed class ReadyMessage : NetMessage
+    {
+        public override MessageType Type => MessageType.Ready;
+        public bool Ready;
+    }
+
+    /// <summary>Server → clients: the match starts now with this seed and length.</summary>
+    public sealed class StartMatchMessage : NetMessage
+    {
+        public override MessageType Type => MessageType.StartMatch;
+        public int Seed;
+        public float MatchSeconds = 180f;
+        public MatchMode Mode;
+        public sbyte YourSlot = -1;
+    }
+
+    public struct SeqInput
+    {
+        public int Seq;
+        public PlayerInput Input;
+        public SeqInput(int seq, PlayerInput input) { Seq = seq; Input = input; }
+    }
+
+    /// <summary>Client → server every tick: its latest inputs, with a few earlier ones repeated against packet loss.</summary>
+    public sealed class InputMessage : NetMessage
+    {
+        public override MessageType Type => MessageType.Input;
+        public int Seq;
+        public readonly List<SeqInput> Inputs = new List<SeqInput>(4);
+    }
+
+    public enum SimEventType : byte { Kick, Tackle, TackleAttempt, Goal, Post, Wall, Phase, FullTime }
+
+    /// <summary>A sim event replayed on clients for sound and effects.</summary>
+    public struct SimEvent
+    {
+        public SimEventType Type;
+        public sbyte A, B;
+        public SimEvent(SimEventType type, int a, int b = 0) { Type = type; A = (sbyte)a; B = (sbyte)b; }
+    }
+
+    public sealed class PlayerState
+    {
+        public System.Numerics.Vector2 Pos, Vel, Facing;
+        public float Stamina, StunTimer, TackleCooldown, KickLockout, ShootCharge;
+        public bool Sprinting, Exhausted;
+    }
+
+    /// <summary>Everything a client needs to draw the match at one server tick.</summary>
+    public sealed class MatchSnapshot
+    {
+        public int Tick;
+        public MatchPhase Phase;
+        public float PhaseTimer;
+        public int TicksRemaining;
+        public byte ScoreBlue, ScoreRed;
+        public Team KickoffTeam;
+        public int KickoffCount;
+        public sbyte Owner = -1, LastTouch = -1, LastScorer = -1, LastGoalTeam = -1;
+        public System.Numerics.Vector3 BallPos, BallVel;
+        public byte Extra; // phase 3: extra-time / shootout state
+        public readonly PlayerState[] Players = { new PlayerState(), new PlayerState(), new PlayerState(), new PlayerState() };
+        public readonly short[] Shots = new short[2], Passes = new short[2], Tackles = new short[2];
+        public readonly List<SimEvent> Events = new List<SimEvent>();
+    }
+
+    public sealed class SnapshotMessage : NetMessage
+    {
+        public override MessageType Type => MessageType.Snapshot;
+        /// <summary>The last input sequence the server applied for this client (for prediction).</summary>
+        public int AckSeq;
+        public MatchSnapshot Snapshot = new MatchSnapshot();
+    }
+
+    public sealed class LeaveMessage : NetMessage
+    {
+        public override MessageType Type => MessageType.Leave;
+    }
+
+    public sealed class KickMessage : NetMessage
+    {
+        public override MessageType Type => MessageType.Kick;
+        public string Reason = "";
+    }
+
+    public sealed class BackToLobbyMessage : NetMessage
+    {
+        public override MessageType Type => MessageType.BackToLobby;
+    }
+}

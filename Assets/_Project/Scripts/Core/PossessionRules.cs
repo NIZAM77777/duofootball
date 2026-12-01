@@ -25,6 +25,13 @@ namespace MFR.Core
             LastTouchId = id;
         }
 
+        /// <summary>Sets possession directly from a network snapshot.</summary>
+        public void Restore(int? owner, int? lastTouch)
+        {
+            OwnerId = owner;
+            LastTouchId = lastTouch;
+        }
+
         public void Reset()
         {
             OwnerId = null;
