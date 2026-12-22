@@ -25,7 +25,7 @@ namespace MFR.Core.Tests
             var b = Ball(-10f, 0f, new Vector3(10f, 0f, 0f));
             for (int i = 0; i < 200; i++) b.Step(C.Dt, G, C, NoPlayers);
             Assert.That(b.Velocity.Length(), Is.LessThan(1e-4f));
-            Assert.That(b.Position.X - -10f, Is.EqualTo(12.5f).Within(0.3f));
+            Assert.That(b.Position.X - -10f, Is.EqualTo(100f / (2f * C.BallRollDecel)).Within(0.3f)); // v²/2a
         }
 
         [Test]

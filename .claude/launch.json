@@ -1,0 +1,15 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "webgl-local",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "C:/Users/ASUS/AppData/Local/Temp/claude/s/934310053320/scratchpad/srv/serve.py",
+        "C:/Users/ASUS/AppData/Local/Temp/claude/s/934310053320/scratchpad",
+        "8765"
+      ],
+      "port": 8765
+    }
+  ]
+}

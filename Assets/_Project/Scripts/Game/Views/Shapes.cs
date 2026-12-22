@@ -6,16 +6,36 @@ namespace MFR.Game
     /// <summary>Primitive and procedural mesh helpers. Nothing here has colliders: the sim owns all physics.</summary>
     public static class Shapes
     {
+        private static readonly Mesh[] PrimitiveMeshes = new Mesh[6];
+        private static readonly string[] PrimitiveFiles = { "New-Sphere.fbx", "New-Capsule.fbx", "New-Cylinder.fbx", "Cube.fbx", "New-Plane.fbx", "Quad.fbx" };
+
+        /// <summary>
+        /// Unity's built-in sphere, capsule, cylinder, cube, plane or quad mesh. Taken straight from the engine's
+        /// resources rather than through GameObject.CreatePrimitive, which also adds a collider: the game never
+        /// uses physics, and the web build strips the physics classes out altogether.
+        /// </summary>
+        public static Mesh PrimitiveMesh(PrimitiveType type)
+        {
+            int i = (int)type;
+            if (PrimitiveMeshes[i] == null) PrimitiveMeshes[i] = Resources.GetBuiltinResource<Mesh>(PrimitiveFiles[i]);
+            if (PrimitiveMeshes[i] == null)
+            {
+                // Should never happen; fall back to the slower way so nothing goes missing on screen.
+                var temp = GameObject.CreatePrimitive(type);
+                PrimitiveMeshes[i] = temp.GetComponent<MeshFilter>().sharedMesh;
+                Object.DestroyImmediate(temp);
+            }
+            return PrimitiveMeshes[i];
+        }
+
         public static GameObject Primitive(PrimitiveType type, Transform parent, Vector3 localPos, Vector3 scale, Material mat, string name = null)
         {
-            var go = GameObject.CreatePrimitive(type);
-            if (name != null) go.name = name;
-            var col = go.GetComponent<Collider>();
-            if (col != null) Object.DestroyImmediate(col);
+            var go = new GameObject(name ?? type.ToString());
             go.transform.SetParent(parent, false);
             go.transform.localPosition = localPos;
             go.transform.localScale = scale;
-            go.GetComponent<MeshRenderer>().sharedMaterial = mat;
+            go.AddComponent<MeshFilter>().sharedMesh = PrimitiveMesh(type);
+            go.AddComponent<MeshRenderer>().sharedMaterial = mat;
             return go;
         }
 

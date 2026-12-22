@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Text;
 
 namespace MFR.Core.Net
@@ -35,35 +35,51 @@ namespace MFR.Core.Net
     }
 
     /// <summary>
-    /// The room: four footballer slots (0,1 Blue; 2,3 Red), filled by humans; empty or dropped slots are played
-    /// by bots. A dropped player keeps their slot and reclaims it by reconnecting with the same token.
+    /// The room: up to eight outfield slots (Squad layout: 0,1,4,5 Blue; 2,3,6,7 Red), filled by humans; empty or
+    /// dropped slots, and both goalkeepers, are played by bots. A dropped player keeps their slot and reclaims it
+    /// by reconnecting with the same token.
     /// </summary>
     public sealed class Lobby
     {
-        public readonly LobbySlot[] Slots = { new LobbySlot(), new LobbySlot(), new LobbySlot(), new LobbySlot() };
+        public readonly LobbySlot[] Slots = NewSlots();
         public MatchMode Mode;
         public int Minutes;
         public string Code = "";
         public bool InMatch;
-        /// <summary>Footballers per side: 2 (2v2) or 1 (1v1, only slots 0 and 2 are used).</summary>
+        /// <summary>Outfield footballers per side: 1-4. Only the first TeamSize slots of each side are used.</summary>
         public int TeamSize = 2;
 
-        private bool SlotOpen(int i) => TeamSize >= 2 || i % 2 == 0;
+        private static LobbySlot[] NewSlots()
+        {
+            var a = new LobbySlot[Squad.OutfieldSlots];
+            for (int i = 0; i < a.Length; i++) a[i] = new LobbySlot();
+            return a;
+        }
 
-        /// <summary>Switches between 1v1 and 2v2. Refused when it would leave someone without a slot.</summary>
+        private bool SlotOpen(int i) => Squad.OutfieldIndex(i) < TeamSize;
+
+        /// <summary>Humans needed for a room with no bots.</summary>
+        public int Capacity => TeamSize * 2;
+
+        /// <summary>Changes the format (1v1 .. 4v4). Refused when it would leave someone without a slot.</summary>
         public bool SetTeamSize(int size)
         {
-            size = size <= 1 ? 1 : 2;
+            size = Squad.ClampTeamSize(size);
             if (InMatch) return false;
             if (size == TeamSize) return true;
-            if (size == 1)
-            {
-                // Everyone must fit in slots 0 and 2: at most one human per side.
-                if (HumansOn(Team.Blue) > 1 || HumansOn(Team.Red) > 1) return false;
-                if (Slots[1].Occupied) Swap(0, 1);
-                if (Slots[3].Occupied) Swap(2, 3);
-            }
+            if (HumansOn(Team.Blue) > size || HumansOn(Team.Red) > size) return false;
             TeamSize = size;
+            // Pack each side's players into the slots that are still open.
+            foreach (var team in new[] { Team.Blue, Team.Red })
+            {
+                for (int k = 0; k < Squad.MaxOutfieldPerTeam; k++)
+                {
+                    int id = Squad.OutfieldId(team, k);
+                    if (SlotOpen(id) || !Slots[id].Occupied) continue;
+                    int free = FreeSlotOn(team);
+                    if (free >= 0) Swap(id, free);
+                }
+            }
             return true;
         }
 
@@ -73,7 +89,7 @@ namespace MFR.Core.Net
             Minutes = minutes;
         }
 
-        public static Team TeamOfSlot(int slot) => slot < 2 ? Team.Blue : Team.Red;
+        public static Team TeamOfSlot(int slot) => Squad.TeamOf(slot);
 
         public int HumanCount
         {
@@ -94,21 +110,24 @@ namespace MFR.Core.Net
         private int HumansOn(Team t)
         {
             int n = 0;
-            for (int i = 0; i < 4; i++) if (Slots[i].Occupied && TeamOfSlot(i) == t) n++;
+            for (int i = 0; i < Slots.Length; i++) if (Slots[i].Occupied && TeamOfSlot(i) == t) n++;
             return n;
         }
 
         private int FreeSlotOn(Team t)
         {
-            int start = t == Team.Blue ? 0 : 2;
-            for (int i = start; i < start + 2; i++) if (!Slots[i].Occupied && SlotOpen(i)) return i;
+            for (int k = 0; k < TeamSize; k++)
+            {
+                int i = Squad.OutfieldId(t, k);
+                if (!Slots[i].Occupied) return i;
+            }
             return -1;
         }
 
         /// <summary>Adds a player (or reconnects one by token). Returns the slot, or −1 when the room is full.</summary>
         public int Join(int connId, string name, long token, Loadout loadout, int rating)
         {
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < Slots.Length; i++)
             {
                 var s = Slots[i];
                 if (s.Occupied && s.Token == token && token != 0)
@@ -180,7 +199,7 @@ namespace MFR.Core.Net
 
         public void RemoveDisconnected()
         {
-            for (int i = 0; i < 4; i++) if (Slots[i].Occupied && !Slots[i].Connected) Slots[i] = new LobbySlot();
+            for (int i = 0; i < Slots.Length; i++) if (Slots[i].Occupied && !Slots[i].Connected) Slots[i] = new LobbySlot();
         }
 
         public bool CanStart
@@ -199,7 +218,7 @@ namespace MFR.Core.Net
         public LobbyStateMessage ToMessage(int forConnId)
         {
             var m = new LobbyStateMessage { RoomCode = Code, Mode = Mode, Minutes = (byte)Minutes, InMatch = InMatch, YourSlot = (sbyte)SlotOf(forConnId), TeamSize = (byte)TeamSize };
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < Slots.Length; i++)
             {
                 var s = Slots[i];
                 var d = m.Slots[i];

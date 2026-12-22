@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Numerics;
 
@@ -12,7 +12,8 @@ namespace MFR.Core
         public readonly int[] Shots = new int[2];
         public readonly int[] Passes = new int[2];
         public readonly int[] Tackles = new int[2];
-        public readonly int[] DuoStrikes = new int[2];
+        public readonly int[] Saves = new int[2];
+        public readonly int[] Skills = new int[2];
     }
 
     public sealed class MatchResult
@@ -28,7 +29,8 @@ namespace MFR.Core
 
     /// <summary>
     /// The whole match: Countdown → Playing → (GoalScored → Countdown)* → FullTime, ticked at a fixed 50 Hz.
-    /// Players 0,1 are Blue (defend −X), 2,3 are Red (defend +X).
+    /// Ten footballer slots (see <see cref="Squad"/>): up to four outfielders a side plus a goalkeeper each.
+    /// Blue defends −X, Red defends +X.
     /// </summary>
     public sealed class MatchSim
     {
@@ -44,10 +46,12 @@ namespace MFR.Core
         public const byte NormalTime = 0, ExtraTime = 1, Penalties = 2;
 
         private readonly PlayerSim[] _players;
-        /// <summary>The footballers actually on the pitch (all four in 2v2, two in 1v1).</summary>
+        /// <summary>The footballers actually on the pitch.</summary>
         private readonly PlayerSim[] _live;
         public IReadOnlyList<PlayerSim> LivePlayers => _live;
-        public int TeamSize => Options.TeamSize <= 1 ? 1 : 2;
+        /// <summary>Outfield footballers per side (1-4).</summary>
+        public int TeamSize { get; }
+        public bool HasKeepers { get; }
         private int _ticksRemaining;
 
         public IReadOnlyList<PlayerSim> Players => _players;
@@ -67,23 +71,23 @@ namespace MFR.Core
         public event Action<Team> GoalScored;
         public event Action Kicked;
         public event Action<int, KickKind> KickedBy;
-        /// <summary>(tackler id, victim id) on a successful tackle.</summary>
+        /// <summary>(tackler id, victim id) on a successful tackle (standing or sliding).</summary>
         public event Action<int, int> Tackled;
         /// <summary>Tackler id on any attempted tackle (hit or miss).</summary>
         public event Action<int> TackleAttempted;
+        /// <summary>A footballer went to ground in a sliding tackle.</summary>
+        public event Action<int> SlideStarted;
+        /// <summary>(footballer id, move) when a skill move is pulled off.</summary>
+        public event Action<int, PlayerAction> SkillUsed;
+        /// <summary>A goalkeeper caught or stopped an opponent's shot.</summary>
+        public event Action<int> Saved;
         public event Action BallHitPost;
         public event Action BallHitWall;
         public event Action<MatchPhase> PhaseChanged;
         public event Action<MatchResult> FullTime;
-        /// <summary>DUO LINK: (team, new charge level) when a team's link charges up.</summary>
-        public event Action<Team, int> LinkCharged;
-        /// <summary>DUO LINK: a team's link absorbed an opponent's ball.</summary>
-        public event Action<Team> LinkAbsorbed;
-        /// <summary>DUO LINK: a goal scored at full charge — it counts double.</summary>
-        public event Action<Team> DuoStrike;
 
-        public readonly DuoLinks Links = new DuoLinks();
-        private int _passFrom = -1;
+        /// <summary>The footballer whose shot is in flight (for save detection), else -1.</summary>
+        private int _shotBy = -1;
         /// <summary>Seeded randomness for shot accuracy under pressure (deterministic per seed).</summary>
         private readonly Random _rng;
 
@@ -94,17 +98,20 @@ namespace MFR.Core
             Config = c ?? throw new ArgumentNullException(nameof(c));
             Geometry = new PitchGeometry(c);
             Seed = seed;
-            _players = new[]
-            {
-                new PlayerSim(0, Team.Blue, c),
-                new PlayerSim(1, Team.Blue, c),
-                new PlayerSim(2, Team.Red, c),
-                new PlayerSim(3, Team.Red, c),
-            };
-            // 1v1: the second footballer of each side sits out (kept in the arrays so slot numbers never change).
-            if (Options.TeamSize <= 1) _players[1].Active = _players[3].Active = false;
+            TeamSize = Squad.ClampTeamSize(Options.TeamSize);
+            HasKeepers = Options.Keepers;
+            Possession.DedicatedKeepers = HasKeepers;
+            _players = new PlayerSim[Squad.MaxPlayers];
             var live = new List<PlayerSim>();
-            foreach (var p in _players) if (p.Active) live.Add(p);
+            for (int i = 0; i < _players.Length; i++)
+            {
+                var p = new PlayerSim(i, Squad.TeamOf(i), c);
+                p.IsKeeper = Squad.IsKeeperSlot(i);
+                // Unused slots stay in the arrays (so slot numbers never change) but sit off the pitch.
+                p.Active = p.IsKeeper ? HasKeepers : Squad.OutfieldIndex(i) < TeamSize;
+                _players[i] = p;
+                if (p.Active) live.Add(p);
+            }
             _live = live.ToArray();
             _ticksRemaining = (int)Math.Round(c.MatchSeconds / c.Dt);
             SetupKickoff(Team.Blue);
@@ -129,14 +136,14 @@ namespace MFR.Core
             s.KickoffCount = KickoffCount;
             s.Owner = (sbyte)(Possession.OwnerId ?? -1);
             s.LastTouch = (sbyte)(Possession.LastTouchId ?? -1);
+            s.PassTarget = (sbyte)(Possession.PassTargetId ?? -1);
+            s.PassTimer = Possession.PassTimer;
             s.LastScorer = (sbyte)(LastScorerId ?? -1);
             s.LastGoalTeam = (sbyte)(LastGoalTeam.HasValue ? (int)LastGoalTeam.Value : -1);
             s.BallPos = Ball.Position;
             s.BallVel = Ball.Velocity;
             s.BallSpin = Ball.Spin;
             s.Extra = ExtraState;
-            s.LinkBlue = (byte)Links.Charge(Team.Blue);
-            s.LinkRed = (byte)Links.Charge(Team.Red);
             if (Shootout != null)
             {
                 var so = Shootout;
@@ -150,17 +157,21 @@ namespace MFR.Core
             {
                 var p = _players[i];
                 var d = s.Players[i];
+                d.Active = p.Active;
                 d.Pos = p.Pos; d.Vel = p.Vel; d.Facing = p.Facing;
                 d.Stamina = p.Stamina; d.StunTimer = p.StunTimer; d.TackleCooldown = p.TackleCooldown;
                 d.KickLockout = p.KickLockout; d.ShootCharge = p.ShootCharge;
                 d.Sprinting = p.IsSprinting; d.Exhausted = p.Exhausted;
+                d.Action = p.Action; d.ActionTimer = p.ActionTimer; d.ActionDir = p.ActionDir;
+                d.SkillCooldown = p.SkillCooldown; d.EvadeTimer = p.EvadeTimer; d.HoldTime = p.HoldTime; d.TouchPhase = p.TouchPhase;
             }
             for (int t = 0; t < 2; t++)
             {
                 s.Shots[t] = (short)Stats.Shots[t];
                 s.Passes[t] = (short)Stats.Passes[t];
                 s.Tackles[t] = (short)Stats.Tackles[t];
-                s.DuoStrikes[t] = (short)Stats.DuoStrikes[t];
+                s.Saves[t] = (short)Stats.Saves[t];
+                s.Skills[t] = (short)Stats.Skills[t];
             }
         }
 
@@ -177,13 +188,13 @@ namespace MFR.Core
             KickoffTeam = s.KickoffTeam;
             KickoffCount = s.KickoffCount;
             Possession.Restore(s.Owner >= 0 ? s.Owner : (int?)null, s.LastTouch >= 0 ? s.LastTouch : (int?)null);
+            Possession.RestorePass(s.PassTarget >= 0 ? s.PassTarget : (int?)null, s.PassTimer);
             LastScorerId = s.LastScorer >= 0 ? s.LastScorer : (int?)null;
             LastGoalTeam = s.LastGoalTeam >= 0 ? (Team)s.LastGoalTeam : (Team?)null;
             Ball.Position = s.BallPos;
             Ball.Velocity = s.BallVel;
             Ball.Spin = s.BallSpin;
             ExtraState = s.Extra;
-            Links.Restore(s.LinkBlue, s.LinkRed);
             if (ExtraState == Penalties)
             {
                 if (Shootout == null) Shootout = new Shootout();
@@ -201,17 +212,21 @@ namespace MFR.Core
             {
                 var p = _players[i];
                 var d = s.Players[i];
+                if (!p.Active) continue; // benched: stays parked off the pitch
                 p.Pos = d.Pos; p.Vel = d.Vel; p.Facing = d.Facing;
                 p.Stamina = d.Stamina; p.StunTimer = d.StunTimer; p.TackleCooldown = d.TackleCooldown;
                 p.KickLockout = d.KickLockout; p.ShootCharge = d.ShootCharge;
                 p.IsSprinting = d.Sprinting; p.Exhausted = d.Exhausted;
+                p.Action = d.Action; p.ActionTimer = d.ActionTimer; p.ActionDir = d.ActionDir;
+                p.SkillCooldown = d.SkillCooldown; p.EvadeTimer = d.EvadeTimer; p.HoldTime = d.HoldTime; p.TouchPhase = d.TouchPhase;
             }
             for (int t = 0; t < 2; t++)
             {
                 Stats.Shots[t] = s.Shots[t];
                 Stats.Passes[t] = s.Passes[t];
                 Stats.Tackles[t] = s.Tackles[t];
-                Stats.DuoStrikes[t] = s.DuoStrikes[t];
+                Stats.Saves[t] = s.Saves[t];
+                Stats.Skills[t] = s.Skills[t];
             }
             if (Phase == MatchPhase.FullTime && Result == null) EndMatchFromSnapshot();
             if (Phase != oldPhase) PhaseChanged?.Invoke(Phase);
@@ -230,6 +245,24 @@ namespace MFR.Core
 
         public int ScoreOf(Team t) => t == Team.Blue ? ScoreBlue : ScoreRed;
 
+        /// <summary>
+        /// Where a team's k-th outfielder lines up for kickoff, as (metres back from halfway, sideways).
+        /// 1v1 and 2v2 keep their original spots; bigger squads add a second line.
+        /// </summary>
+        public Vector2 FormationSpot(int k)
+        {
+            float d = Config.KickoffDistance, s = Config.KickoffSideOffset;
+            switch (TeamSize)
+            {
+                case 1: return new Vector2(d, 0f);
+                case 2: return new Vector2(d, k == 0 ? -s : s);
+                case 3: return k == 0 ? new Vector2(d, 0f) : new Vector2(d + 5f, k == 1 ? -6f : 6f);
+                default:
+                    if (k < 2) return new Vector2(d, k == 0 ? -s : s);
+                    return new Vector2(d + 6f, k == 2 ? -7f : 7f);
+            }
+        }
+
         /// <summary>Puts everyone on their kickoff spots and starts the countdown.</summary>
         private void SetupKickoff(Team kicking)
         {
@@ -237,29 +270,44 @@ namespace MFR.Core
             KickoffCount++;
             Ball.Place(new Vector3(0f, Config.BallRadius, 0f));
             Possession.Reset();
+            _shotBy = -1;
             for (int i = 0; i < _players.Length; i++)
             {
                 var p = _players[i];
                 float side = p.Team == Team.Blue ? -1f : 1f;
-                bool first = i % 2 == 0;
+                ResetBody(p);
                 if (!p.Active)
                 {
-                    p.Pos = new Vector2(side * 30f, -30f); // off the pitch, never simulated
-                    p.Vel = Vector2.Zero;
+                    p.Pos = new Vector2(side * (Geometry.HalfLength + 8f), -(Geometry.HalfWidth + 8f)); // never simulated
                     continue;
                 }
-                float z = TeamSize == 1 ? 0f : (first ? -Config.KickoffSideOffset : Config.KickoffSideOffset);
-                p.Pos = new Vector2(side * Config.KickoffDistance, z);
-                if (first && p.Team == kicking) p.Pos = new Vector2(side * Config.KickoffTakerDistance, 0f);
-                p.Vel = Vector2.Zero;
+                if (p.IsKeeper)
+                {
+                    p.Pos = new Vector2(side * (Geometry.HalfLength - 1.2f), 0f);
+                }
+                else
+                {
+                    int k = Squad.OutfieldIndex(i);
+                    var spot = FormationSpot(k);
+                    p.Pos = new Vector2(side * spot.X, spot.Y);
+                    if (k == 0 && p.Team == kicking) p.Pos = new Vector2(side * Config.KickoffTakerDistance, 0f);
+                }
                 p.Facing = new Vector2(p.Team.AttackSign(), 0f);
-                p.StunTimer = 0f;
-                p.KickLockout = 0f;
-                p.TackleCooldown = 0f;
-                p.ShootCharge = 0f;
-                p.IsSprinting = false;
             }
             SetPhase(MatchPhase.Countdown, Config.KickoffCountdown);
+        }
+
+        private static void ResetBody(PlayerSim p)
+        {
+            p.Vel = Vector2.Zero;
+            p.StunTimer = 0f;
+            p.KickLockout = 0f;
+            p.TackleCooldown = 0f;
+            p.ShootCharge = 0f;
+            p.IsSprinting = false;
+            p.SkillCooldown = 0f;
+            p.HoldTime = 0f;
+            p.ClearAction();
         }
 
         private void SetPhase(MatchPhase phase, float timer)
@@ -269,10 +317,16 @@ namespace MFR.Core
             PhaseChanged?.Invoke(phase);
         }
 
+        /// <summary>The input for a slot; slots past the end of a short array get no input.</summary>
+        private static PlayerInput InputFor(PlayerInput[] inputs, int id) => id < inputs.Length ? inputs[id] : default;
+
+        /// <summary>
+        /// Advances one tick. <paramref name="inputs"/> is indexed by slot id; it may be shorter than
+        /// <see cref="Squad.MaxPlayers"/> (missing slots get no input).
+        /// </summary>
         public void Step(PlayerInput[] inputs)
         {
-            if (inputs == null || inputs.Length != _players.Length)
-                throw new ArgumentException("one input per footballer", nameof(inputs));
+            if (inputs == null) throw new ArgumentNullException(nameof(inputs));
             Tick++;
             float dt = Config.Dt;
             switch (Phase)
@@ -308,25 +362,23 @@ namespace MFR.Core
             _ticksRemaining = Math.Max(0, _ticksRemaining - 1);
 
             for (int i = 0; i < _live.Length; i++) _live[i].HasBall = Possession.OwnerId == _live[i].Id;
-            for (int i = 0; i < _live.Length; i++) _live[i].Step(inputs[_live[i].Id], dt, Config, Geometry);
+            for (int i = 0; i < _live.Length; i++) _live[i].Step(ReceiveAssist(_live[i], InputFor(inputs, _live[i].Id)), dt, Config, Geometry);
             for (int i = 0; i < _live.Length; i++)
                 for (int j = i + 1; j < _live.Length; j++)
                     PlayerSim.Separate(_live[i], _live[j], Config, Geometry);
 
-            Links.Tick(dt);
             int? ownerBefore = Possession.OwnerId;
 
             // Put a carried ball at the carrier's feet for this tick before anyone kicks it.
             if (Possession.OwnerId != null) Possession.Update(Ball, _live, Config, dt);
-            for (int i = 0; i < _live.Length; i++) DoActions(_live[i], inputs[_live[i].Id], dt);
+            for (int i = 0; i < _live.Length; i++) DoActions(_live[i], InputFor(inputs, _live[i].Id), dt);
+            StepSlides();
 
             Possession.Update(Ball, _live, Config, dt);
             Team? goalAgainst = null;
             if (Possession.OwnerId == null)
             {
-                var before = VecUtil.Flat(Ball.Position);
                 var r = Possession.StepLooseBall(Ball, _live, Geometry, Config, dt);
-                CheckLinkCrossings(before, VecUtil.Flat(Ball.Position));
                 if (r.HitPost) BallHitPost?.Invoke();
                 if (r.HitWall) BallHitWall?.Invoke();
                 goalAgainst = r.GoalAgainst;
@@ -334,21 +386,16 @@ namespace MFR.Core
             }
             if (goalAgainst == null && Geometry.IsInsideGoalMouth(Ball.Position, out var walkedIn))
                 goalAgainst = walkedIn;
-            UpdateLinkPossession(ownerBefore);
 
             if (goalAgainst is Team against)
             {
                 Possession.Release();
                 Team scorer = against.Other();
-                // DUO STRIKE: scored by the attacking pair at full charge — worth two.
-                bool duo = Links.Charge(scorer) >= Config.LinkMaxCharge && Possession.LastTouchId is int lt && _players[lt].Team == scorer;
-                int value = duo ? 2 : 1;
-                if (scorer == Team.Blue) ScoreBlue += value; else ScoreRed += value;
-                if (duo) { Stats.DuoStrikes[(int)scorer]++; DuoStrike?.Invoke(scorer); }
-                Links.Clear();
+                if (scorer == Team.Blue) ScoreBlue++; else ScoreRed++;
                 LastScorerId = Possession.LastTouchId;
                 LastGoalTeam = scorer;
                 KickoffTeam = against;
+                _shotBy = -1;
                 GoalScored?.Invoke(scorer);
                 if (ExtraState == ExtraTime) EndMatch(); // golden goal
                 else if (_ticksRemaining <= 0) TimeUp();
@@ -356,7 +403,65 @@ namespace MFR.Core
                 return;
             }
 
+            UpdateKeepers(ownerBefore, dt);
             if (_ticksRemaining <= 0) TimeUp();
+        }
+
+        /// <summary>Saves, and a keeper may only hold the ball so long before it is played out automatically.</summary>
+        private void UpdateKeepers(int? ownerBefore, float dt)
+        {
+            int? owner = Possession.OwnerId;
+            if (owner != null && owner != ownerBefore)
+            {
+                var p = _players[owner.Value];
+                if (p.IsKeeper && _shotBy >= 0 && _players[_shotBy].Team != p.Team)
+                {
+                    Stats.Saves[(int)p.Team]++;
+                    Saved?.Invoke(p.Id);
+                }
+                _shotBy = -1;
+            }
+            for (int i = 0; i < _live.Length; i++)
+            {
+                var p = _live[i];
+                if (!p.IsKeeper) continue;
+                if (owner != p.Id) { p.HoldTime = 0f; continue; }
+                p.HoldTime += dt;
+                if (p.HoldTime < Config.KeeperHoldMax) continue;
+                p.HoldTime = 0f;
+                Distribute(p, Vector2.Zero);
+            }
+        }
+
+        /// <summary>
+        /// Receiving a pass: while the ball is on its way and the receiver's stick is idle, they run onto it
+        /// themselves (any stick input takes over at once).
+        /// </summary>
+        private PlayerInput ReceiveAssist(PlayerSim p, PlayerInput input)
+        {
+            if (Possession.PassTargetId != p.Id || Possession.OwnerId != null || p.IsKeeper) return input;
+            if (input.Move.LengthSquared() > 0.04f) return input;
+            Vector2 to = Actions.ReceivePoint(Ball, p, Config) - p.Pos;
+            float d = to.Length();
+            if (d < 0.25f) return input;
+            input.Move = to / d * Math.Min(1f, d / 1.2f + 0.35f);
+            return input;
+        }
+
+        /// <summary>A pass to the best teammate (stick picks the direction), or a punt up the pitch if there is none.</summary>
+        private void Distribute(PlayerSim p, Vector2 stick)
+        {
+            var targetId = Actions.PickPassTarget(p, _live, stick);
+            if (targetId is int t)
+            {
+                Kick(p, Actions.PassVelocity(p, _players[t], _live, Config), KickKind.Pass);
+                Possession.MarkPass(t, Config);
+                return;
+            }
+            // No teammate (1v1): knock the ball on into space and chase it.
+            var dir = p.Facing;
+            Kick(p, new Vector3(dir.X * Config.KnockOnSpeed, 0f, dir.Y * Config.KnockOnSpeed), KickKind.Pass);
+            p.KickLockout = Config.KickLockout * 0.6f;
         }
 
         /// <summary>The clock ran out in open play: full time, or (ranked, level) extra time, then penalties.</summary>
@@ -374,24 +479,22 @@ namespace MFR.Core
             StartShootout();
         }
 
-        private void DoActions(PlayerSim p, in PlayerInput input, float dt)
+        private void DoActions(PlayerSim p, PlayerInput input, float dt)
         {
             if (p.IsStunned) { p.ShootCharge = 0f; return; }
+            if (p.Action != PlayerAction.None) return; // busy with a slide or a skill move
 
             if (Possession.OwnerId == p.Id)
             {
+                if (input.SkillPressed && !p.IsKeeper && p.SkillCooldown <= 0f && p.KickLockout <= 0f)
+                {
+                    DoSkill(p, input.Move);
+                    return;
+                }
                 if (input.PassPressed)
                 {
-                    var targetId = Actions.PickPassTarget(p, _live);
-                    if (targetId is int t)
-                    {
-                        Kick(p, Actions.PassVelocity(p, _players[t], _live, Config), KickKind.Pass);
-                        return;
-                    }
-                    // No teammate (1v1): knock the ball on into space and chase it.
-                    var dir = p.Facing;
-                    Kick(p, new Vector3(dir.X * Config.KnockOnSpeed, 0f, dir.Y * Config.KnockOnSpeed), KickKind.Pass);
-                    p.KickLockout = Config.KickLockout * 0.6f;
+                    p.HoldTime = 0f;
+                    Distribute(p, input.Move);
                     return;
                 }
                 if (input.ShootHeld)
@@ -412,13 +515,87 @@ namespace MFR.Core
             p.ShootCharge = 0f;
             if (input.TacklePressed && p.TackleCooldown <= 0f)
             {
-                int? victim = Possession.OwnerId;
+                int? carrierId = Possession.OwnerId;
+                bool closeToCarrier = carrierId is int cid && _players[cid].Team != p.Team &&
+                                      Vector2.Distance(_players[cid].Pos, p.Pos) <= Config.TackleReach;
+                // On the run and not already on top of the carrier: go to ground in a sliding tackle.
+                if (!closeToCarrier && !p.IsKeeper && p.Vel.Length() >= Config.RunSpeed * 0.45f)
+                {
+                    var dir = input.Move.LengthSquared() > 0.04f ? input.Move : p.Facing;
+                    p.StartSlide(dir, Config);
+                    TackleAttempted?.Invoke(p.Id);
+                    SlideStarted?.Invoke(p.Id);
+                    return;
+                }
                 TackleAttempted?.Invoke(p.Id);
-                if (Possession.TryTackle(p, _live, Ball, Config) && victim is int v)
+                if (Possession.TryTackle(p, _live, Ball, Config) && carrierId is int v)
                 {
                     Stats.Tackles[(int)p.Team]++;
                     Tackled?.Invoke(p.Id, v);
                 }
+            }
+        }
+
+        /// <summary>
+        /// A skill move chosen by the stick relative to the way the carrier faces: forward (or no stick) flicks a
+        /// rainbow over the defender, sideways is a double touch, back is a drag-back. Both of the last two make
+        /// a challenge in that moment miss.
+        /// </summary>
+        private void DoSkill(PlayerSim p, Vector2 stick)
+        {
+            var f = p.Facing;
+            float fwd = Vector2.Dot(stick, f);
+            float side = f.X * stick.Y - f.Y * stick.X; // + = to the facing's left
+            PlayerAction skill;
+            if (stick.LengthSquared() < 0.09f || fwd >= Math.Abs(side)) skill = PlayerAction.Rainbow;
+            else if (fwd < -0.4f && -fwd > Math.Abs(side)) skill = PlayerAction.DragBack;
+            else skill = PlayerAction.DoubleTouch;
+
+            switch (skill)
+            {
+                case PlayerAction.Rainbow:
+                {
+                    // Flick the ball up and over, then run on to it.
+                    var v = new Vector3(f.X * Config.RainbowForward, Config.RainbowUp, f.Y * Config.RainbowForward);
+                    _shotBy = -1;
+                    Possession.Kick(p, Ball, v, Config);
+                    p.KickLockout = 0.35f;
+                    p.StartSkill(PlayerAction.Rainbow, f, 0.45f, Config);
+                    p.EvadeTimer = Config.EvadeSeconds;
+                    Kicked?.Invoke();
+                    break;
+                }
+                case PlayerAction.DoubleTouch:
+                {
+                    var across = new Vector2(-f.Y, f.X) * (side >= 0f ? 1f : -1f);
+                    p.StartSkill(PlayerAction.DoubleTouch, across, Config.DoubleTouchSeconds, Config);
+                    p.EvadeTimer = Config.EvadeSeconds;
+                    break;
+                }
+                default:
+                    p.StartSkill(PlayerAction.DragBack, -f, Config.DragBackSeconds, Config);
+                    p.EvadeTimer = Config.EvadeSeconds * 0.8f;
+                    break;
+            }
+            Stats.Skills[(int)p.Team]++;
+            SkillUsed?.Invoke(p.Id, skill);
+        }
+
+        /// <summary>Every sliding footballer whose boot meets the ball knocks it on (and trips a carrier).</summary>
+        private void StepSlides()
+        {
+            for (int i = 0; i < _live.Length; i++)
+            {
+                var p = _live[i];
+                if (!p.IsSliding) continue;
+                if (!Possession.SlideContact(p, _live, Ball, Config, out int? victim)) continue;
+                _shotBy = -1;
+                if (victim is int v)
+                {
+                    Stats.Tackles[(int)p.Team]++;
+                    Tackled?.Invoke(p.Id, v);
+                }
+                Kicked?.Invoke();
             }
         }
 
@@ -432,7 +609,7 @@ namespace MFR.Core
             float dist = Vector2.Distance(p.Pos, goal);
             float pressure = 0f;
             foreach (var o in _live)
-                if (o.Team != p.Team) pressure = Math.Max(pressure, 1f - Vector2.Distance(o.Pos, p.Pos) / Config.ShotPressureRadius);
+                if (o.Team != p.Team && !o.IsKeeper) pressure = Math.Max(pressure, 1f - Vector2.Distance(o.Pos, p.Pos) / Config.ShotPressureRadius);
             var toGoal = VecUtil.SafeNormalize(goal - p.Pos, p.Facing);
             float bodyOff = 1f - Math.Max(0f, Vector2.Dot(p.Facing, toGoal)); // 0 facing goal .. 1 side-on or worse
             float spread = (Config.ShotErrorBase + Config.ShotErrorPressure * pressure + Config.ShotErrorBody * bodyOff) * dist / 12f;
@@ -441,58 +618,11 @@ namespace MFR.Core
 
         private void Kick(PlayerSim p, Vector3 velocity, KickKind kind)
         {
-            if (kind == KickKind.Shot)
-            {
-                float boost = 1f + Config.LinkShotBonus * Links.Charge(p.Team);
-                velocity = new Vector3(velocity.X * boost, velocity.Y, velocity.Z * boost);
-            }
-            _passFrom = kind == KickKind.Pass ? p.Id : -1;
+            _shotBy = kind == KickKind.Shot ? p.Id : -1;
             Possession.Kick(p, Ball, velocity, Config);
             if (kind == KickKind.Pass) Stats.Passes[(int)p.Team]++; else Stats.Shots[(int)p.Team]++;
             Kicked?.Invoke();
             KickedBy?.Invoke(p.Id, kind);
-        }
-
-        /// <summary>DUO LINK: a loose ball crossing a team's active link either charges it (own ball, "threading") or is absorbed (opponents' ball).</summary>
-        private void CheckLinkCrossings(Vector2 from, Vector2 to)
-        {
-            if (Ball.Position.Y > Config.LinkMaxBallHeight || Possession.LastTouchId == null) return;
-            Team toucher = _players[Possession.LastTouchId.Value].Team;
-            for (int t = 0; t < 2; t++)
-            {
-                var team = (Team)t;
-                if (!Links.IsActive(team, this)) continue;
-                DuoLinks.Endpoints(team, this, out var a, out var b);
-                if (!DuoLinks.Crosses(from, to, a, b)) continue;
-                if (team == toucher)
-                {
-                    var v = Ball.Velocity;
-                    Ball.Velocity = new Vector3(v.X * Config.LinkThreadBoost, v.Y, v.Z * Config.LinkThreadBoost);
-                    if (Links.Add(team, Config)) LinkCharged?.Invoke(team, Links.Charge(team));
-                }
-                else
-                {
-                    var v = Ball.Velocity;
-                    float k = 1f - Config.LinkAbsorb;
-                    Ball.Velocity = new Vector3(v.X * k, v.Y, v.Z * k);
-                    LinkAbsorbed?.Invoke(team);
-                }
-            }
-        }
-
-        /// <summary>DUO LINK: a completed pass charges the link; losing the ball to the opponents breaks it.</summary>
-        private void UpdateLinkPossession(int? ownerBefore)
-        {
-            int? owner = Possession.OwnerId;
-            if (owner == null || owner == ownerBefore) return;
-            var p = _players[owner.Value];
-            // Winning the ball weakens the other pair's link by one level.
-            if (Links.Charge(p.Team.Other()) > 0) Links.Weaken(p.Team.Other());
-            if (_passFrom >= 0 && _passFrom != p.Id && _players[_passFrom].Team == p.Team && Links.IsActive(p.Team, this))
-            {
-                if (Links.Add(p.Team, Config)) LinkCharged?.Invoke(p.Team, Links.Charge(p.Team));
-            }
-            _passFrom = -1;
         }
 
         private void StartShootout()
@@ -510,22 +640,21 @@ namespace MFR.Core
             var so = Shootout;
             Team kicking = so.KickingTeam;
             Team keeping = kicking.Other();
-            int nth = TeamSize == 1 ? 0 : so.Kicks[(int)kicking];
-            so.KickerId = Shootout.PlayerFor(kicking, nth);
-            so.KeeperId = Shootout.PlayerFor(keeping, nth);
+            int nth = so.Kicks[(int)kicking];
+            so.KickerId = Shootout.KickerFor(kicking, nth, TeamSize);
+            so.KeeperId = Shootout.KeeperFor(keeping, nth, TeamSize, HasKeepers);
             so.Stage = ShootoutStage.Setup;
             so.StageTimer = Config.ShootoutSetupSeconds;
             so.DiveSide = 0;
             float attack = kicking.AttackSign();
             float spotX = attack * (Geometry.HalfLength - Config.PenaltyDistance);
+            int aside = 0;
             for (int i = 0; i < _players.Length; i++)
             {
                 var p = _players[i];
-                p.Vel = Vector2.Zero;
-                p.StunTimer = 0f;
-                p.KickLockout = 0f;
-                p.ShootCharge = 0f;
+                ResetBody(p);
                 p.TackleCooldown = Config.TackleCooldown;
+                if (!p.Active) continue;
                 if (i == so.KickerId)
                 {
                     p.Pos = new Vector2(spotX - attack * Config.DribbleOffset, 0f);
@@ -538,8 +667,11 @@ namespace MFR.Core
                 }
                 else
                 {
-                    p.Pos = new Vector2(-attack * 2f + (i % 2 == 0 ? -1f : 1f), p.Team == Team.Blue ? -Geometry.HalfWidth + 1f : Geometry.HalfWidth - 1f);
+                    // Everyone else waits on the halfway side of the area, along the touchline.
+                    float x = -attack * 2f + (aside / 2) * -attack * 1.4f;
+                    p.Pos = new Vector2(x, (aside % 2 == 0 ? -1f : 1f) * (Geometry.HalfWidth - 1f));
                     p.Facing = new Vector2(attack, 0f);
+                    aside++;
                 }
             }
             Ball.Place(new Vector3(spotX, Config.BallRadius, 0f));
@@ -561,7 +693,7 @@ namespace MFR.Core
 
                 case ShootoutStage.Aim:
                 {
-                    var input = inputs[so.KickerId];
+                    var input = InputFor(inputs, so.KickerId);
                     bool timeout = so.StageTimer <= 0f;
                     if (input.ShootHeld && !timeout)
                     {
@@ -571,7 +703,7 @@ namespace MFR.Core
                     if (kicker.ShootCharge <= 0f && !timeout) break;
                     if (timeout) kicker.ShootCharge = Math.Max(kicker.ShootCharge, Config.ShotChargeTime * 0.4f);
                     // The keeper commits to a side as the ball is struck.
-                    float dive = inputs[so.KeeperId].Move.Y;
+                    float dive = InputFor(inputs, so.KeeperId).Move.Y;
                     so.DiveSide = dive > 0.3f ? 1 : dive < -0.3f ? -1 : 0;
                     keeper.Pos = new Vector2(keeper.Pos.X, so.DiveSide * Config.KeeperDive);
                     var v = Actions.ShotVelocity(kicker, kicker.ShootCharge, Geometry, Config, input.Move, input.AimOffset);
@@ -604,6 +736,7 @@ namespace MFR.Core
                             LastGoalTeam = so.KickingTeam;
                             GoalScored?.Invoke(so.KickingTeam);
                         }
+                        else if (saved) Saved?.Invoke(keeper.Id);
                         so.Stage = ShootoutStage.Result;
                         so.StageTimer = Config.ShootoutResultSeconds;
                     }

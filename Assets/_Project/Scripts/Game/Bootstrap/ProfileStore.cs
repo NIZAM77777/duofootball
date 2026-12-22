@@ -18,7 +18,10 @@ namespace MFR.Game
         public bool Ranked;
     }
 
-    /// <summary>The local profile: kept in PlayerPrefs, mirrored to Cloud Save when online services are available.</summary>
+    /// <summary>
+    /// The local profile: kept in PlayerPrefs, mirrored to Cloud Save when online services are available, and on
+    /// CrazyGames stored with the player's CrazyGames account (their Data module) so progress follows them.
+    /// </summary>
     public static class ProfileStore
     {
         private const string Key = "mfr.profile";
@@ -35,7 +38,9 @@ namespace MFR.Game
 
         private static void Load()
         {
-            _profile = PlayerProfile.Parse(PlayerPrefs.GetString(Key, ""));
+            string text = CrazyGames.LoadData(Key);
+            if (string.IsNullOrEmpty(text)) text = PlayerPrefs.GetString(Key, "");
+            _profile = PlayerProfile.Parse(text);
             if (_profile.Token == 0)
             {
                 var rng = new System.Random();
@@ -51,6 +56,7 @@ namespace MFR.Game
             var text = Current.Serialize();
             PlayerPrefs.SetString(Key, text);
             PlayerPrefs.Save();
+            CrazyGames.SaveData(Key, text);
             _ = OnlineServices.SaveAsync("profile", text);
         }
 

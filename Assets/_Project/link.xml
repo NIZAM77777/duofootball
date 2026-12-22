@@ -1,0 +1,10 @@
+<linker>
+  <!--
+    The web build strips unused code at the highest level. The game's own assemblies are kept whole: the page
+    calls some methods by name (SendMessage from the CrazyGames and friends-play scripts), which the stripper
+    cannot see, and they are small.
+  -->
+  <assembly fullname="MFR.Core" preserve="all"/>
+  <assembly fullname="MFR.Net" preserve="all"/>
+  <assembly fullname="MFR.Game" preserve="all"/>
+</linker>

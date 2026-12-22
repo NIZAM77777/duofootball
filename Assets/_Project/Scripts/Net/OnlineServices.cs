@@ -1,3 +1,4 @@
+#if MFR_ONLINE
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
@@ -58,7 +59,7 @@ namespace MFR.Net
 
         private static SessionOptions Options(MatchMode mode, bool isPrivate) => new SessionOptions
         {
-            MaxPlayers = 4,
+            MaxPlayers = Core.Squad.OutfieldSlots, // room for a full 4v4
             IsPrivate = isPrivate,
             SessionProperties = new Dictionary<string, SessionProperty>
             {
@@ -142,3 +143,35 @@ namespace MFR.Net
         }
     }
 }
+#else
+using System.Collections.Generic;
+using System.Threading.Tasks;
+
+namespace MFR.Net
+{
+    /// <summary>
+    /// The web build ships without Unity's online-services packages (browsers play peer to peer, and the packages
+    /// would add megabytes to the download): this stand-in always answers "not available".
+    /// </summary>
+    public static class OnlineServices
+    {
+        public static bool Ready => false;
+        public static string Error => "Online services are not part of this build.";
+        public static string PlayerId => null;
+
+        public static Task<bool> InitAsync() => Task.FromResult(false);
+        public static Task SaveAsync(string key, string value) => Task.CompletedTask;
+        public static Task<string> LoadAsync(string key) => Task.FromResult<string>(null);
+        public static Task SubmitRatingAsync(int rating) => Task.CompletedTask;
+
+        public struct LeaderRow
+        {
+            public int Rank;
+            public string Name;
+            public int Rating;
+        }
+
+        public static Task<List<LeaderRow>> TopAsync(int count = 20) => Task.FromResult(new List<LeaderRow>());
+    }
+}
+#endif

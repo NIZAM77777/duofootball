@@ -1,13 +1,15 @@
-﻿using System;
+using System;
+using System.Collections.Generic;
 using System.Numerics;
 
 namespace MFR.Core
 {
     /// <summary>
-    /// Utility-style practice AI. Each tick it produces the same PlayerInput a human would.
-    /// Carrier: shoot in range with an open lane, pass if the teammate is clearly more open, else dribble at goal.
-    /// Teammate has it: run to a support spot. Opponent has it: closest presses and tackles, the other marks.
-    /// Loose: closest chases, the other holds shape.
+    /// Utility-style AI for any squad size. Each tick it produces the same PlayerInput a human would.
+    /// Carrier: shoot in range with an open lane, pass if a teammate is clearly more open, beat a close defender
+    /// with a skill move, else dribble at goal. Teammate has it: spread into support spots. Opponent has it: the
+    /// closest presses (standing tackle in reach, a slide when just out of reach), the rest mark. Loose: the
+    /// closest chases, the rest hold their formation. Goalkeepers have their own brain.
     /// </summary>
     public sealed class BotBrain
     {
@@ -22,12 +24,15 @@ namespace MFR.Core
 
         private readonly Random _rng;
         private Role _role = Role.Chase;
+        private int _rank;
         private float _thinkTimer;
         private float _ownedTime;
         private bool _charging;
         private float _desiredCharge;
         private float _stickZ;
         private float _aimOffset;
+        private readonly List<PlayerSim> _scratch = new List<PlayerSim>(8);
+        private float _shotSeen;
 
         public BotBrain(int playerId, DifficultyProfile profile, int seed)
         {
@@ -37,6 +42,8 @@ namespace MFR.Core
         }
 
         private float Rand(float min, float max) => min + (float)_rng.NextDouble() * (max - min);
+
+        private bool Chance(float perSecond, float dt) => _rng.NextDouble() < perSecond * dt;
 
         public PlayerInput Think(MatchSim m, float dt)
         {
@@ -53,23 +60,33 @@ namespace MFR.Core
             var c = m.Config;
             int? owner = m.Possession.OwnerId;
 
+            if (owner == PlayerId) _ownedTime += dt;
+            else { _ownedTime = 0f; _charging = false; }
+
+            if (me.IsKeeper) return KeeperInput(m, me, c, owner);
+
             if (owner == PlayerId)
             {
-                _ownedTime += dt;
                 _role = Role.Carrier;
-                return CarrierInput(m, me, c);
+                return CarrierInput(m, me, c, dt);
             }
 
-            _ownedTime = 0f;
-            _charging = false;
+            // A pass meant for me is on its way: run onto it.
+            if (owner == null && m.Possession.PassTargetId == PlayerId)
+            {
+                Vector2 to = Actions.ReceivePoint(m.Ball, me, c) - me.Pos;
+                float d = to.Length();
+                var recv = new PlayerInput();
+                if (d > 0.2f) recv.Move = to / d * Math.Min(1f, d / 1.2f + 0.35f);
+                return recv;
+            }
+
             _thinkTimer -= dt;
             if (_thinkTimer <= 0f || _role == Role.Carrier)
             {
-                _role = DecideRole(m, me, owner);
+                _role = DecideRole(m, me, owner, out _rank);
                 _thinkTimer = Profile.ReactionDelay;
             }
-            // A role that no longer fits the facts is dropped at once only for the dangerous case:
-            // the ball got loose or changed teams and we are still "supporting".
             return RoleInput(m, me, c, owner, dt);
         }
 
@@ -96,29 +113,115 @@ namespace MFR.Core
                 var me = m.Players[PlayerId];
                 // Hesitate for the reaction delay, charge, then release.
                 bool charging = me.ShootCharge + 1e-5f < _penaltyCharge;
-                return new PlayerInput { Move = new System.Numerics.Vector2(0f, _penaltyAim), ShootHeld = charging, AimOffset = Rand(-Profile.AimError, Profile.AimError) * 0.3f };
+                return new PlayerInput { Move = new Vector2(0f, _penaltyAim), ShootHeld = charging, AimOffset = Rand(-Profile.AimError, Profile.AimError) * 0.3f };
             }
-            if (so.KeeperId == PlayerId) return new PlayerInput { Move = new System.Numerics.Vector2(0f, _penaltyDive) };
+            if (so.KeeperId == PlayerId) return new PlayerInput { Move = new Vector2(0f, _penaltyDive) };
             return default;
         }
 
-        private Role DecideRole(MatchSim m, PlayerSim me, int? owner)
+        // ------------------------------------------------------------------ goalkeeper
+
+        private PlayerInput KeeperInput(MatchSim m, PlayerSim me, MatchConfig c, int? owner)
         {
-            var mate = Teammate(m, me);
-            if (mate == me) return owner != null ? Role.Press : Role.Chase; // 1v1: always go for the ball
+            Vector2 goal = m.Geometry.GoalCenter(me.Team);
+            float attack = me.Team.AttackSign();
+            var ball = VecUtil.Flat(m.Ball.Position);
+            var vel = new Vector2(m.Ball.Velocity.X, m.Ball.Velocity.Z);
+
+            if (owner == PlayerId)
+            {
+                // Settle, then roll it out to the most open teammate.
+                if (_ownedTime < Profile.ReactionDelay + 0.6f) return new PlayerInput { Move = new Vector2(attack * 0.2f, 0f) };
+                var target = MostOpenMate(m, me, mustBeAhead: false);
+                if (target == null) return new PlayerInput { PassPressed = true };
+                return new PlayerInput { PassPressed = true, Move = VecUtil.SafeNormalize(target.Pos - me.Pos, new Vector2(attack, 0f)) };
+            }
+
+            // A shot or cross coming at goal: get across to where it will cross our line.
+            float lineX = goal.X + attack * 0.9f;
+            if (owner == null && vel.X * attack < -5f)
+                _shotSeen += m.Config.Dt;
+            else
+                _shotSeen = 0f;
+            // Reading the shot takes a moment.
+            if (_shotSeen >= Profile.ReactionDelay * 0.8f)
+            {
+                float t = (lineX - ball.X) / vel.X;
+                if (t > 0f && t < 1.6f)
+                {
+                    float z = VecUtil.Clamp(ball.Y + vel.Y * t, -m.Geometry.HalfGoalWidth - 0.3f, m.Geometry.HalfGoalWidth + 0.3f);
+                    return MoveTo(me, new Vector2(lineX, z), 0.05f, sprintBeyond: 0f, full: true);
+                }
+            }
+
+            // A loose ball in our area that we reach first: come and claim it.
+            float depth = (ball.X - goal.X) * attack;
+            if (owner == null && depth < c.KeeperBoxDepth && Math.Abs(ball.Y) < c.KeeperBoxHalfWidth && vel.Length() < 10f)
+            {
+                float mine = Vector2.Distance(me.Pos, ball);
+                var opp = NearestOpponentTo(m, me.Team, ball);
+                if (opp == null || mine < Vector2.Distance(opp.Pos, ball) + 0.5f)
+                    return MoveTo(me, ball + vel * 0.15f, 0f, sprintBeyond: 0f, full: true);
+            }
+
+            // Otherwise narrow the angle: off the line toward the ball, further out the closer the threat.
+            Vector2 threat = owner is int o ? m.Players[o].Pos : ball;
+            var toThreat = VecUtil.SafeNormalize(threat - goal, new Vector2(attack, 0f));
+            float distThreat = Vector2.Distance(threat, goal);
+            float off = VecUtil.Clamp(3.2f - distThreat * 0.08f, 0.8f, 2.6f);
+            var spot = goal + toThreat * off;
+            float limit = m.Geometry.HalfGoalWidth - 0.4f;
+            spot.Y = VecUtil.Clamp(spot.Y, -limit, limit);
+            if ((spot.X - goal.X) * attack < 0.6f) spot.X = goal.X + attack * 0.6f;
+            return MoveTo(me, spot, 0.12f, sprintBeyond: 0f, full: true);
+        }
+
+        // ------------------------------------------------------------------ outfield roles
+
+        /// <summary>The active outfield teammates other than me (never the keeper).</summary>
+        private List<PlayerSim> Mates(MatchSim m, PlayerSim me)
+        {
+            _scratch.Clear();
+            var live = m.LivePlayers;
+            for (int i = 0; i < live.Count; i++)
+            {
+                var p = live[i];
+                if (p.Team == me.Team && p.Id != me.Id && !p.IsKeeper) _scratch.Add(p);
+            }
+            return _scratch;
+        }
+
+        /// <summary>How many teammates are closer to <paramref name="target"/> than me (ties broken by id).</summary>
+        private int RankTo(MatchSim m, PlayerSim me, Vector2 target)
+        {
+            float dMe = Vector2.DistanceSquared(me.Pos, target);
+            int rank = 0;
+            foreach (var mate in Mates(m, me))
+            {
+                float d = Vector2.DistanceSquared(mate.Pos, target);
+                if (d < dMe || (d == dMe && mate.Id < me.Id)) rank++;
+            }
+            return rank;
+        }
+
+        private Role DecideRole(MatchSim m, PlayerSim me, int? owner, out int rank)
+        {
+            rank = 0;
+            if (Mates(m, me).Count == 0) return owner != null ? Role.Press : Role.Chase; // alone: always go for the ball
             if (owner is int o)
             {
                 var carrier = m.Players[o];
-                if (carrier.Team == me.Team) return Role.Support;
-                float dMe = Vector2.DistanceSquared(me.Pos, carrier.Pos);
-                float dMate = Vector2.DistanceSquared(mate.Pos, carrier.Pos);
-                bool iPress = dMe < dMate || (dMe == dMate && me.Id < mate.Id);
-                return iPress ? Role.Press : Role.Mark;
+                if (carrier.Team == me.Team)
+                {
+                    // Support spots are handed out by id among the players without the ball.
+                    foreach (var mate in Mates(m, me)) if (mate.Id != o && mate.Id < me.Id) rank++;
+                    return Role.Support;
+                }
+                rank = RankTo(m, me, carrier.Pos);
+                return rank == 0 ? Role.Press : Role.Mark;
             }
-            var ball = VecUtil.Flat(m.Ball.Position);
-            float bMe = Vector2.DistanceSquared(me.Pos, ball);
-            float bMate = Vector2.DistanceSquared(mate.Pos, ball);
-            return bMe < bMate || (bMe == bMate && me.Id < mate.Id) ? Role.Chase : Role.Shape;
+            rank = RankTo(m, me, VecUtil.Flat(m.Ball.Position));
+            return rank == 0 ? Role.Chase : Role.Shape;
         }
 
         private PlayerInput RoleInput(MatchSim m, PlayerSim me, MatchConfig c, int? owner, float dt)
@@ -127,40 +230,63 @@ namespace MFR.Core
             var ballVel = new Vector2(m.Ball.Velocity.X, m.Ball.Velocity.Z);
             Vector2 ownGoal = m.Geometry.GoalCenter(me.Team);
             float attack = me.Team.AttackSign();
+            var g = m.Geometry;
+            float widthScale = g.HalfWidth / 13f;
 
             switch (_role)
             {
                 case Role.Support when owner is int o && m.Players[o].Team == me.Team:
                 {
                     var carrier = m.Players[o];
-                    float x = VecUtil.Clamp(carrier.Pos.X + attack * 6f, -16f, 16f);
-                    float z = carrier.Pos.Y > 0f ? -5f : 5f;
-                    return MoveTo(me, new Vector2(x, z), 0.5f, sprintBeyond: 8f);
+                    float xLimit = g.HalfLength - 4f;
+                    float side = carrier.Pos.Y > 0f ? -1f : 1f;
+                    Vector2 spot;
+                    switch (_rank)
+                    {
+                        case 0: spot = new Vector2(carrier.Pos.X + attack * 6f, side * 5f * widthScale); break;   // ahead, far side
+                        case 1: spot = new Vector2(carrier.Pos.X + attack * 2f, -side * g.HalfWidth * 0.7f); break; // wide, near side
+                        default: spot = new Vector2(carrier.Pos.X - attack * 7f, 0f); break;                       // safe outlet behind
+                    }
+                    spot.X = VecUtil.Clamp(spot.X, -xLimit, xLimit);
+                    spot.Y = VecUtil.Clamp(spot.Y, -g.HalfWidth + 1.5f, g.HalfWidth - 1.5f);
+                    return MoveTo(me, spot, 0.5f, sprintBeyond: 8f);
                 }
                 case Role.Press when owner is int o && m.Players[o].Team != me.Team:
                 {
                     var carrier = m.Players[o];
+                    if (carrier.IsKeeper && PossessionRules.KeeperInBox(carrier, c))
+                        return HoldShape(m, me, ballFlat, ownGoal, attack); // can't take it off a keeper's hands
                     Vector2 goalSide = VecUtil.SafeNormalize(ownGoal - carrier.Pos, -Vector2.UnitX * attack);
-                    bool alone = Teammate(m, me) == me;
+                    bool alone = Mates(m, me).Count == 0;
                     float carrierToGoal = Vector2.Distance(carrier.Pos, ownGoal);
-                    // Last defender in a 1v1: drop into the goal area when they get close, otherwise jockey goal-side.
-                    if (alone && carrierToGoal < 11f && Vector2.Distance(me.Pos, carrier.Pos) > c.TackleReach)
+                    float dist = Vector2.Distance(me.Pos, carrier.Pos);
+                    // Last defender with no keeper behind: drop into the goal area when they get close.
+                    if (alone && !m.HasKeepers && carrierToGoal < 11f && dist > c.TackleReach)
                         return MoveTo(me, KeeperSpot(m, ownGoal, attack, carrier.Pos), 0.2f, sprintBeyond: 3f);
                     float stand = alone ? 1.6f : 0.6f;
                     var input = MoveTo(me, carrier.Pos + goalSide * stand, 0.05f, sprintBeyond: 2f);
-                    float dist = Vector2.Distance(me.Pos, carrier.Pos);
-                    if (dist <= c.TackleReach * 0.9f && me.TackleCooldown <= 0f &&
-                        _rng.NextDouble() < Profile.TackleChancePerSec * dt)
+                    if (dist <= c.TackleReach * 0.9f && me.TackleCooldown <= 0f && Chance(Profile.TackleChancePerSec, dt))
+                    {
                         input.TacklePressed = true;
+                    }
+                    else if (dist > c.TackleReach * 1.1f && dist < 3.2f && me.TackleCooldown <= 0f &&
+                             me.Vel.Length() > c.RunSpeed * 0.6f && !InOwnBox(m, me) && Chance(Profile.SlideChancePerSec, dt))
+                    {
+                        // Just out of reach on the run: slide in at the ball.
+                        var ballAhead = ballFlat + ballVel * 0.15f;
+                        input.Move = VecUtil.SafeNormalize(ballAhead - me.Pos, me.Facing);
+                        input.TacklePressed = true;
+                    }
                     return input;
                 }
                 case Role.Mark when owner is int o && m.Players[o].Team != me.Team:
                 {
                     var carrier = m.Players[o];
-                    // Carrier in our half: drop onto the goal line as a sweeper-keeper and cover the shot.
-                    if ((carrier.Pos.X - ownGoal.X) * attack < m.Geometry.HalfLength)
+                    // No keeper: the deepest marker drops onto the line as a sweeper-keeper when the carrier is in our half.
+                    if (!m.HasKeepers && _rank == 1 && (carrier.Pos.X - ownGoal.X) * attack < g.HalfLength)
                         return MoveTo(me, KeeperSpot(m, ownGoal, attack, carrier.Pos), 0.2f, sprintBeyond: 4f);
-                    var free = FreeOpponent(m, me, o);
+                    var free = FreeOpponent(m, me, o, _rank - 1);
+                    if (free == null) return HoldShape(m, me, ballFlat, ownGoal, attack);
                     Vector2 goalSide = VecUtil.SafeNormalize(ownGoal - free.Pos, -Vector2.UnitX * attack);
                     return MoveTo(me, free.Pos + goalSide * 1.5f, 0.3f, sprintBeyond: 6f);
                 }
@@ -169,18 +295,32 @@ namespace MFR.Core
                 case Role.Support when owner == null:
                     return MoveTo(me, ballFlat + ballVel * 0.25f, 0f, sprintBeyond: 3f);
                 default:
-                {
-                    // Ball in our half: guard the goal. Otherwise hold shape between the ball and our goal.
-                    if ((ballFlat.X - ownGoal.X) * attack < m.Geometry.HalfLength)
-                        return MoveTo(me, KeeperSpot(m, ownGoal, attack, ballFlat), 0.2f, sprintBeyond: 4f);
-                    float x = ownGoal.X + (ballFlat.X - ownGoal.X) * 0.45f;
-                    float z = ballFlat.Y * 0.4f;
-                    return MoveTo(me, new Vector2(x, z), 0.5f, sprintBeyond: 10f);
-                }
+                    return HoldShape(m, me, ballFlat, ownGoal, attack);
             }
         }
 
-        private PlayerInput CarrierInput(MatchSim m, PlayerSim me, MatchConfig c)
+        /// <summary>Off the ball: keep our formation spot, drawn toward the ball.</summary>
+        private PlayerInput HoldShape(MatchSim m, PlayerSim me, Vector2 ballFlat, Vector2 ownGoal, float attack)
+        {
+            if (!m.HasKeepers)
+            {
+                // Ball in our half: guard the goal. Otherwise hold shape between the ball and our goal.
+                if ((ballFlat.X - ownGoal.X) * attack < m.Geometry.HalfLength)
+                    return MoveTo(me, KeeperSpot(m, ownGoal, attack, ballFlat), 0.2f, sprintBeyond: 4f);
+                float x = ownGoal.X + (ballFlat.X - ownGoal.X) * 0.45f;
+                float z = ballFlat.Y * 0.4f;
+                return MoveTo(me, new Vector2(x, z), 0.5f, sprintBeyond: 10f);
+            }
+            var spot = m.FormationSpot(Math.Max(0, Squad.OutfieldIndex(me.Id)));
+            var home = new Vector2(-attack * spot.X, spot.Y);
+            var target = home + (ballFlat - home) * 0.4f;
+            target.Y = VecUtil.Clamp(target.Y, -m.Geometry.HalfWidth + 1.5f, m.Geometry.HalfWidth - 1.5f);
+            return MoveTo(me, target, 0.6f, sprintBeyond: 9f);
+        }
+
+        // ------------------------------------------------------------------ carrier
+
+        private PlayerInput CarrierInput(MatchSim m, PlayerSim me, MatchConfig c, float dt)
         {
             Vector2 goal = m.Geometry.GoalCenter(me.Team.Other());
             Vector2 toGoal = goal - me.Pos;
@@ -195,39 +335,49 @@ namespace MFR.Core
                 return new PlayerInput { Move = new Vector2(goalDir.X * 0.3f, _stickZ), AimOffset = _aimOffset };
             }
 
+            var opp = NearestOpponent(m, me);
             if (_ownedTime >= Profile.ReactionDelay)
             {
                 var start = Actions.BallStart(me, c);
-                int charge = m.Links.Charge(me.Team);
-                bool fullLink = charge >= c.LinkMaxCharge;
-                // A full DUO LINK is worth two: take the shot from further out.
-                float range = fullLink ? ShootRange + 5f : ShootRange;
-                if (distGoal < range && GoodAngle(m, me, distGoal) && LaneOpen(m, me, start, goal))
+                if (distGoal < ShootRange && GoodAngle(m, me, distGoal) && LaneOpen(m, me, start, goal))
                 {
                     _charging = true;
                     _desiredCharge = VecUtil.Clamp(distGoal / ShootRange, 0.35f, 1f) * c.ShotChargeTime;
-                    var nearest = NearestOpponent(m, me);
-                    // Aim for the corner away from the nearest defender.
-                    _stickZ = nearest != null && nearest.Pos.Y > me.Pos.Y ? Rand(-1f, -0.3f) : Rand(0.3f, 1f);
+                    // Aim for the corner away from the keeper (or the nearest defender with no keeper).
+                    var guard = KeeperOf(m, me.Team.Other()) ?? opp;
+                    _stickZ = guard != null && guard.Pos.Y > me.Pos.Y ? Rand(-1f, -0.3f) : Rand(0.3f, 1f);
                     _aimOffset = Rand(-Profile.AimError, Profile.AimError);
                     return new PlayerInput { Move = goalDir * 0.4f * Profile.SpeedFactor, ShootHeld = true };
                 }
 
-                var mate = Teammate(m, me);
-                float myOpen = Openness(m, me.Pos, me.Team);
-                float mateOpen = Openness(m, mate.Pos, me.Team);
-                bool mateNotFarBehind = (mate.Pos.X - me.Pos.X) * me.Team.AttackSign() > -8f;
-                if (mateOpen - myOpen > PassOpennessGain && mateNotFarBehind && !mate.IsStunned)
-                    return new PlayerInput { PassPressed = true };
-                // Build the DUO LINK with a safe pass to a free teammate before going for goal.
-                bool linkUp = m.Links.IsActive(me.Team, m);
-                if (!fullLink && linkUp && mateOpen > 3.5f && distGoal > 9f && !mate.IsStunned && _ownedTime >= Profile.ReactionDelay + 0.35f)
-                    return new PlayerInput { PassPressed = true };
+                var mate = MostOpenMate(m, me, mustBeAhead: true);
+                if (mate != null)
+                {
+                    float myOpen = Openness(m, me.Pos, me.Team);
+                    float mateOpen = Openness(m, mate.Pos, me.Team);
+                    if (mateOpen - myOpen > PassOpennessGain && !mate.IsStunned)
+                        return new PlayerInput { PassPressed = true, Move = VecUtil.SafeNormalize(mate.Pos - me.Pos, goalDir) };
+                }
+
+                // A defender right in front: beat them with a skill move.
+                if (opp != null && me.SkillCooldown <= 0f)
+                {
+                    var toOpp = opp.Pos - me.Pos;
+                    float d = toOpp.Length();
+                    if (d < 2.4f && d > 1e-4f && Vector2.Dot(toOpp / d, me.Facing) > 0.4f && Chance(Profile.SkillChancePerSec, dt))
+                    {
+                        var side = new Vector2(-me.Facing.Y, me.Facing.X);
+                        float across = Vector2.Dot(side, toOpp);
+                        // Straight in front and standing → flick it over; otherwise step across, away from them.
+                        bool rainbow = Math.Abs(across) < 0.5f && opp.Vel.Length() < c.RunSpeed * 0.5f && _rng.NextDouble() < 0.5;
+                        var stick = rainbow ? me.Facing : (across > 0f ? -side : side);
+                        return new PlayerInput { SkillPressed = true, Move = stick };
+                    }
+                }
             }
 
             // Dribble at goal, bending away from the nearest opponent.
             Vector2 dir = goalDir;
-            var opp = NearestOpponent(m, me);
             if (opp != null)
             {
                 Vector2 away = me.Pos - opp.Pos;
@@ -243,6 +393,8 @@ namespace MFR.Core
             return new PlayerInput { Move = dir * Profile.SpeedFactor, Sprint = sprint };
         }
 
+        // ------------------------------------------------------------------ helpers
+
         /// <summary>A spot just in front of our goal, shuffled toward the threat's side and inside the posts.</summary>
         private static Vector2 KeeperSpot(MatchSim m, Vector2 ownGoal, float attack, Vector2 threat)
         {
@@ -251,7 +403,13 @@ namespace MFR.Core
             return new Vector2(ownGoal.X + attack * 1.2f, z);
         }
 
-        private PlayerInput MoveTo(PlayerSim me, Vector2 target, float arriveRadius, float sprintBeyond)
+        private static bool InOwnBox(MatchSim m, PlayerSim me)
+        {
+            float depth = (me.Pos.X - m.Geometry.GoalCenter(me.Team).X) * me.Team.AttackSign();
+            return depth < m.Config.KeeperBoxDepth && Math.Abs(me.Pos.Y) < m.Config.KeeperBoxHalfWidth;
+        }
+
+        private PlayerInput MoveTo(PlayerSim me, Vector2 target, float arriveRadius, float sprintBeyond, bool full = false)
         {
             Vector2 d = target - me.Pos;
             float dist = d.Length();
@@ -259,7 +417,7 @@ namespace MFR.Core
             float mag = dist < 1f ? Math.Max(0.3f, dist) : 1f;
             return new PlayerInput
             {
-                Move = d / dist * mag * Profile.SpeedFactor,
+                Move = d / dist * mag * (full ? Math.Max(0.9f, Profile.SpeedFactor) : Profile.SpeedFactor),
                 Sprint = dist > sprintBeyond && me.Stamina > 0.5f,
             };
         }
@@ -276,29 +434,58 @@ namespace MFR.Core
             return Math.Acos(VecUtil.Clamp(cos, -1f, 1f)) > 14.0 * Math.PI / 180.0;
         }
 
-        private static PlayerSim Teammate(MatchSim m, PlayerSim me)
+        /// <summary>The outfield teammate with the most space (optionally not far behind me), or null.</summary>
+        private PlayerSim MostOpenMate(MatchSim m, PlayerSim me, bool mustBeAhead)
         {
-            for (int i = 0; i < m.Players.Count; i++)
-                if (m.Players[i].Active && m.Players[i].Team == me.Team && m.Players[i].Id != me.Id) return m.Players[i];
-            return me;
+            PlayerSim best = null;
+            float bestOpen = float.MinValue;
+            foreach (var mate in Mates(m, me))
+            {
+                if (mate.IsStunned) continue;
+                if (mustBeAhead && (mate.Pos.X - me.Pos.X) * me.Team.AttackSign() <= -8f) continue;
+                float open = Openness(m, mate.Pos, me.Team);
+                if (open > bestOpen) { bestOpen = open; best = mate; }
+            }
+            return best;
         }
 
-        private static PlayerSim FreeOpponent(MatchSim m, PlayerSim me, int carrierId)
+        private static PlayerSim KeeperOf(MatchSim m, Team team)
         {
-            for (int i = 0; i < m.Players.Count; i++)
-                if (m.Players[i].Active && m.Players[i].Team != me.Team && m.Players[i].Id != carrierId) return m.Players[i];
-            return m.Players[carrierId];
+            var k = m.Players[Squad.KeeperId(team)];
+            return k.Active ? k : null;
         }
 
-        private static PlayerSim NearestOpponent(MatchSim m, PlayerSim me)
+        /// <summary>The n-th opponent without the ball (most dangerous first: nearest our goal), or null.</summary>
+        private PlayerSim FreeOpponent(MatchSim m, PlayerSim me, int carrierId, int n)
+        {
+            var ownGoal = m.Geometry.GoalCenter(me.Team);
+            var list = new List<PlayerSim>(4);
+            var live = m.LivePlayers;
+            for (int i = 0; i < live.Count; i++)
+            {
+                var p = live[i];
+                if (p.Team != me.Team && p.Id != carrierId && !p.IsKeeper) list.Add(p);
+            }
+            list.Sort((a, b) =>
+            {
+                int byDist = Vector2.DistanceSquared(a.Pos, ownGoal).CompareTo(Vector2.DistanceSquared(b.Pos, ownGoal));
+                return byDist != 0 ? byDist : a.Id.CompareTo(b.Id);
+            });
+            return n >= 0 && n < list.Count ? list[n] : null;
+        }
+
+        private static PlayerSim NearestOpponent(MatchSim m, PlayerSim me) => NearestOpponentTo(m, me.Team, me.Pos, skipKeepers: true);
+
+        private static PlayerSim NearestOpponentTo(MatchSim m, Team team, Vector2 pos, bool skipKeepers = false)
         {
             PlayerSim best = null;
             float bestD = float.MaxValue;
-            for (int i = 0; i < m.Players.Count; i++)
+            var live = m.LivePlayers;
+            for (int i = 0; i < live.Count; i++)
             {
-                var p = m.Players[i];
-                if (!p.Active || p.Team == me.Team) continue;
-                float d = Vector2.DistanceSquared(p.Pos, me.Pos);
+                var p = live[i];
+                if (p.Team == team || (skipKeepers && p.IsKeeper)) continue;
+                float d = Vector2.DistanceSquared(p.Pos, pos);
                 if (d < bestD) { bestD = d; best = p; }
             }
             return best;
@@ -307,21 +494,24 @@ namespace MFR.Core
         private static float Openness(MatchSim m, Vector2 pos, Team team)
         {
             float best = float.MaxValue;
-            for (int i = 0; i < m.Players.Count; i++)
+            var live = m.LivePlayers;
+            for (int i = 0; i < live.Count; i++)
             {
-                var p = m.Players[i];
-                if (!p.Active || p.Team == team) continue;
+                var p = live[i];
+                if (p.Team == team) continue;
                 best = Math.Min(best, Vector2.Distance(p.Pos, pos));
             }
             return best;
         }
 
+        /// <summary>No outfield opponent standing in the shooting lane (the keeper is expected to be there).</summary>
         private static bool LaneOpen(MatchSim m, PlayerSim me, Vector2 from, Vector2 goal)
         {
-            for (int i = 0; i < m.Players.Count; i++)
+            var live = m.LivePlayers;
+            for (int i = 0; i < live.Count; i++)
             {
-                var p = m.Players[i];
-                if (!p.Active || p.Team == me.Team) continue;
+                var p = live[i];
+                if (p.Team == me.Team || p.IsKeeper) continue;
                 if (VecUtil.DistanceToSegment(p.Pos, from, goal) < LaneClearance) return false;
             }
             return true;

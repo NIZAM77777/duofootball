@@ -1,4 +1,5 @@
-﻿using System;
+﻿#if MFR_ONLINE
+using System;
 using MFR.Core.Net;
 using Unity.Collections;
 using Unity.Netcode;
@@ -224,3 +225,4 @@ namespace MFR.Net
         }
     }
 }
+#endif

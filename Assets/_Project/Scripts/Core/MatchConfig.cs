@@ -1,4 +1,4 @@
-﻿namespace MFR.Core
+namespace MFR.Core
 {
     /// <summary>
     /// Every gameplay tunable. Values come from the design spec table; sim code reads only from here.
@@ -30,6 +30,8 @@
         public float StaminaDrain = 1f;
         public float SprintRecoverFraction = 0.3f;
         public float PlayerAccel = 40f;
+        public float PlayerAccelWithBall = 32f;  // the ball at your feet: a little heavier to get going
+        public float DribbleSpeedFactor = 0.95f;  // running with the ball is slower than running without it
         public float PlayerRadius = 0.4f;
         public float PlayerHeight = 1.8f;
         public float TurnRate = 720f;          // degrees per second
@@ -40,7 +42,7 @@
 
         // Ball
         public float BallRadius = 0.22f;
-        public float BallRollDecel = 4f;
+        public float BallRollDecel = 3.2f;     // grass: a loose ball glides, then settles
         public float WallRestitution = 0.7f;
         public float GroundRestitution = 0.5f;
         public float BounceStopSpeed = 0.5f;
@@ -50,14 +52,18 @@
         public float Gravity = 9.81f;
 
         // Actions
-        public float PassSpeedMin = 14f;
+        public float PassSpeedMin = 7f;
         public float PassSpeedMax = 20f;
+        public float PassArriveSpeedMin = 6f;   // weighted passes: a short pass arrives softly...
+        public float PassArriveSpeedMax = 10f;  // ...a long one still firm when it gets there
         public float PassNearDistance = 5f;
         public float PassFarDistance = 25f;
         public float PassLobSpeedY = 6.5f; // apex clears a footballer's head (PlayerHeight)
         public float PassLaneBlockDistance = 1f;
-        public float ShotSpeedMin = 16f;
-        public float ShotSpeedMax = 30f;
+        public float PassReceiveReach = 1.3f;   // the intended receiver's first touch reaches a little further
+        public float PassAssistSeconds = 2.5f;  // how long a pass stays "meant for" its receiver
+        public float ShotSpeedMin = 15f;
+        public float ShotSpeedMax = 28f;
         public float ShotChargeTime = 0.8f;
         public float ShotMaxLift = 4f;
         public float ShotPostMargin = 0.4f;
@@ -95,17 +101,32 @@
         public float ShootoutFlightSeconds = 2.5f;
         public float ShootoutResultSeconds = 1.5f;
 
-        // DUO LINK (optional arcade rule; off for the realistic default game)
-        public bool LinkEnabled = false;
-        public float LinkMinDistance = 3f;
-        public float LinkMaxDistance = 14f;
-        public int LinkMaxCharge = 3;
-        public float LinkChargeLife = 14f;
-        public float LinkChargeCooldown = 0.3f;
-        public float LinkAbsorb = 0.35f;
-        public float LinkThreadBoost = 1.3f;
-        public float LinkShotBonus = 0.1f;
-        public float LinkMaxBallHeight = 1.6f;
+        // Goalkeepers
+        public float KeeperSpeed = 6.2f;
+        public float KeeperCatchReach = 1.45f;    // a keeper's hands and dive, around their body
+        public float KeeperBoxDepth = 5.5f;       // how far off the line a keeper may come
+        public float KeeperBoxHalfWidth = 6.5f;
+        public float KeeperHoldMax = 3f;
+        public float KeeperEasyCatchSpeed = 9f;    // shots faster than this shrink the catch reach (parries)          // seconds a keeper may hold the ball before releasing it
+
+        // Sliding tackle
+        public float SlideSpeed = 10.5f;
+        public float SlideSeconds = 0.5f;
+        public float SlideDecel = 14f;
+        public float SlideFootReach = 0.95f;      // from the slider's foot (just ahead of the body) to the ball
+        public float SlideRecovery = 0.4f;        // on the ground after a slide, getting up
+        public float SlidePokeSpeed = 7.5f;       // the ball squirts away along the slide
+        public float SlideTripStun = 0.55f;
+        public float SlideCooldown = 1.1f;
+
+        // Skill moves (with the ball)
+        public float SkillCooldown = 1.2f;
+        public float RainbowForward = 5.6f;       // m/s along the run: lands about 3.5 m ahead
+        public float RainbowUp = 6.2f;            // m/s: clears a defender's head
+        public float DoubleTouchShift = 1.6f;     // metres sideways in one quick touch
+        public float DoubleTouchSeconds = 0.22f;
+        public float EvadeSeconds = 0.4f;         // tackles miss during a double touch or drag-back
+        public float DragBackSeconds = 0.25f;
 
         // Control switching
         public float SwitchHysteresis = 0.4f;
@@ -115,6 +136,26 @@
         public float Dt = 0.02f;
 
         public static MatchConfig Default => new MatchConfig();
+
+        /// <summary>
+        /// The pitch for a game format: bigger squads get more room (2v2 keeps the original 40x26 m), and games with
+        /// goalkeepers get a slightly bigger goal so there is something to aim at past the keeper.
+        /// </summary>
+        public static MatchConfig ForFormat(int teamSize, bool keepers)
+        {
+            var c = new MatchConfig();
+            switch (Squad.ClampTeamSize(teamSize))
+            {
+                case 3: c.PitchLength = 48f; c.PitchWidth = 31f; break;
+                case 4: c.PitchLength = 56f; c.PitchWidth = 36f; break;
+            }
+            if (keepers)
+            {
+                c.GoalWidth = 7f;
+                c.GoalHeight = 2.4f;
+            }
+            return c;
+        }
 
         public MatchConfig Clone() => (MatchConfig)MemberwiseClone();
     }

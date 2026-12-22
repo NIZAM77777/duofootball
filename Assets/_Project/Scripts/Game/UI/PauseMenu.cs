@@ -1,5 +1,6 @@
 using MFR.Core;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace MFR.Game
 {
@@ -24,26 +25,39 @@ namespace MFR.Game
             _root = canvas.gameObject;
             var dim = Ui.Image("Dim", canvas.transform, new Color(0f, 0f, 0f, Online ? 0.35f : 0.6f), null, true);
             Ui.Stretch(dim.rectTransform);
-            var panel = Ui.Panel("Panel", canvas.transform, Palette.Panel);
-            Ui.Place(panel.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(640, Online ? 560 : 700));
-            var title = Ui.Text("Title", panel.transform, Online ? "MENU" : "PAUSED", 80, Color.white);
-            Ui.Place(title.rectTransform, new Vector2(0.5f, 1f), new Vector2(0, -80), new Vector2(600, 100));
+            var panel = Ui.Card("Panel", canvas.transform, Online ? "MENU" : "PAUSED", new Vector2(700, Online ? 640 : 760));
             var stack = Ui.Rect("Buttons", panel.transform);
-            Ui.Place(stack, new Vector2(0.5f, 0.5f), new Vector2(0, Online ? -50 : -70), new Vector2(480, Online ? 250 : 380));
-            Ui.VStack(stack, 26);
-            Ui.Size(Ui.Button("Resume", stack, "RESUME", new Color(0.2f, 0.75f, 0.35f), Close), 104);
+            Ui.Place(stack, new Vector2(0.5f, 0f), new Vector2(0, 60), new Vector2(520, Online ? 250 : 490), new Vector2(0.5f, 0f));
+            Ui.VStack(stack, 24);
+            Ui.Size(Ui.Button("Resume", stack, "RESUME", Ui.ButtonGreen, Close, 50), 120);
             if (Online)
             {
-                Ui.Place(Ui.Text("Note", panel.transform, "The match keeps going while this is open", 28, new Color(1f, 1f, 1f, 0.7f), TextAnchor.MiddleCenter, FontStyle.Normal).rectTransform,
-                    new Vector2(0.5f, 1f), new Vector2(0, -150), new Vector2(600, 40));
-                Ui.Size(Ui.Button("Leave", stack, "LEAVE MATCH", new Color(0.85f, 0.3f, 0.3f), () => OnLeave?.Invoke()), 104);
+                Ui.Place(Ui.Text("Note", panel.transform, "The match keeps going while this is open", 28, new Color(1f, 1f, 1f, 0.75f), TextAnchor.MiddleCenter, FontStyle.Normal, false).rectTransform,
+                    new Vector2(0.5f, 1f), new Vector2(0, -Ui.TitleBarHeight - 40), new Vector2(640, 40));
+                Ui.Size(Ui.Button("Leave", stack, "LEAVE MATCH", Ui.ButtonRed, () => OnLeave?.Invoke()), 104);
             }
             else
             {
-                Ui.Size(Ui.Button("Restart", stack, "RESTART", new Color(0.2f, 0.5f, 0.95f), SceneFlow.ToPractice), 104);
-                Ui.Size(Ui.Button("Quit", stack, "QUIT TO MENU", new Color(0.85f, 0.3f, 0.3f), SceneFlow.ToMenu), 104);
+                Button sound = null;
+                sound = Ui.Button("Sound", stack, "", Ui.ButtonGrey, () =>
+                {
+                    bool on = !(GameSettings.Sound || GameSettings.Music);
+                    GameSettings.Sound = on;
+                    GameSettings.Music = on;
+                    PaintSound(sound);
+                });
+                PaintSound(sound);
+                Ui.Size(sound, 96);
+                Ui.Size(Ui.Button("Restart", stack, "RESTART", Ui.ButtonBlue, SceneFlow.ToPractice), 96);
+                Ui.Size(Ui.Button("Quit", stack, "QUIT TO MENU", Ui.ButtonRed, SceneFlow.ToMenu), 96);
             }
             _root.SetActive(false);
+        }
+
+        private static void PaintSound(UnityEngine.UI.Button b)
+        {
+            bool on = GameSettings.Sound || GameSettings.Music;
+            Ui.SetLabel(b, on ? "SOUND: ON" : "SOUND: OFF");
         }
 
         public void Open()
@@ -59,6 +73,7 @@ namespace MFR.Game
             }
             Hud?.Input?.ResetState();
             Hud?.SetControlsVisible(false);
+            if (!Online) CrazyGames.GameplayStop();
             _root.SetActive(true);
         }
 
@@ -73,6 +88,7 @@ namespace MFR.Game
             {
                 AudioDirector.Instance?.SetPaused(false);
                 Runner.Paused = false;
+                CrazyGames.GameplayStart();
             }
         }
 
@@ -83,13 +99,15 @@ namespace MFR.Game
 
         private void OnApplicationFocus(bool focus)
         {
-            if (!focus && !Online && Application.isMobilePlatform) Open();
+            // Phones, and browsers when the player clicks away from the game: don't keep playing unattended.
+            if (!focus && !Online && (Application.isMobilePlatform || Platform.IsWeb)) Open();
         }
 
         private void Update()
         {
             var kb = UnityEngine.InputSystem.Keyboard.current;
-            if (kb != null && kb.escapeKey.wasPressedThisFrame)
+            // P as well as Esc: in a browser Esc first leaves fullscreen.
+            if (kb != null && (kb.escapeKey.wasPressedThisFrame || kb.pKey.wasPressedThisFrame))
             {
                 if (IsOpen) Close(); else Open();
             }

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using UnityEngine;
 
 namespace MFR.Game
@@ -197,56 +197,51 @@ namespace MFR.Game
             return Make("menu-music", d, true);
         }
 
-        /// <summary>DUO LINK charge: a bright two-note chime, higher for each level.</summary>
-        public static AudioClip LinkChime(int level)
+        /// <summary>Sliding tackle: studs and shorts tearing along the grass.</summary>
+        public static AudioClip Slide()
         {
-            var d = Buffer(0.35f);
-            float baseF = 660f * Mathf.Pow(1.26f, level - 1);
+            var d = Buffer(0.5f);
+            float lp = 0f, lp2 = 0f;
             for (int i = 0; i < d.Length; i++)
             {
                 float t = i / (float)Rate;
-                float f = t < 0.1f ? baseF : baseF * 1.5f;
-                float env = Mathf.Exp(-(t < 0.1f ? t : t - 0.1f) * 9f) * Mathf.Clamp01(t / 0.004f);
-                d[i] = (Mathf.Sin(2f * Mathf.PI * f * t) * 0.6f + Mathf.Sin(2f * Mathf.PI * f * 2f * t) * 0.2f) * env * 0.5f;
+                float n = Noise();
+                lp += (n - lp) * Mathf.Lerp(0.55f, 0.12f, t / 0.5f); // brighter at the start, duller as it slows
+                lp2 += (lp - lp2) * 0.5f;
+                float env = Mathf.Clamp01(t / 0.02f) * Mathf.Exp(-t * 4.5f);
+                d[i] = lp2 * env * 0.9f;
             }
-            return Make("link-" + level, d);
+            return Make("slide", d);
         }
 
-        /// <summary>DUO LINK absorb: a soft electric whoomp.</summary>
-        public static AudioClip LinkAbsorb()
+        /// <summary>Skill move: a quick flick whoosh with a bright tick on top.</summary>
+        public static AudioClip Skill()
         {
-            var d = Buffer(0.3f);
+            var d = Buffer(0.28f);
             float lp = 0f;
-            double phase = 0;
             for (int i = 0; i < d.Length; i++)
             {
                 float t = i / (float)Rate;
-                lp += (Noise() - lp) * 0.15f;
-                phase += 2 * Math.PI * Mathf.Lerp(320f, 90f, t / 0.3f) / Rate;
-                d[i] = ((float)Math.Sin(phase) * 0.6f + lp * 0.5f) * Mathf.Exp(-t * 9f);
+                lp += (Noise() - lp) * Mathf.Lerp(0.08f, 0.45f, t / 0.28f);
+                float whoosh = lp * Mathf.Sin(Mathf.PI * Mathf.Clamp01(t / 0.28f)) * 0.7f;
+                float tick = Mathf.Sin(2f * Mathf.PI * 1760f * t) * Mathf.Exp(-t * 40f) * 0.25f;
+                d[i] = whoosh + tick;
             }
-            return Make("link-absorb", d);
+            return Make("skill", d);
         }
 
-        /// <summary>DUO STRIKE: a rising power chord.</summary>
-        public static AudioClip DuoStrike()
+        /// <summary>A keeper's save: a gloved thump.</summary>
+        public static AudioClip Save()
         {
-            var d = Buffer(1.4f);
-            float[] chord = { 392f, 493.88f, 587.33f, 783.99f };
+            var d = Buffer(0.22f);
+            float lp = 0f;
             for (int i = 0; i < d.Length; i++)
             {
                 float t = i / (float)Rate;
-                float s = 0f;
-                for (int k = 0; k < chord.Length; k++)
-                {
-                    float start = k * 0.07f;
-                    if (t < start) continue;
-                    float lt = t - start;
-                    s += Square(chord[k] * (1f + 0.02f * Mathf.Sin(lt * 30f)), lt) * 0.12f * Mathf.Exp(-lt * 1.8f);
-                }
-                d[i] = s;
+                lp += (Noise() - lp) * 0.25f;
+                d[i] = (Mathf.Sin(2f * Mathf.PI * 120f * t) * 0.7f + lp * 0.6f) * Mathf.Exp(-t * 16f);
             }
-            return Make("duo-strike", d);
+            return Make("save", d);
         }
 
         private static float Square(float f, float t) => Mathf.Sin(2f * Mathf.PI * f * t) > 0f ? 1f : -1f;

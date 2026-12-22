@@ -17,6 +17,8 @@ namespace MFR.Game
         public bool Paused;
         /// <summary>Game-speed multiplier for slow motion (1 = normal).</summary>
         public float TimeScale = 1f;
+        /// <summary>The match's pace (Practice GAME SPEED: slow, normal, fast); multiplies <see cref="TimeScale"/>.</summary>
+        public float Pace = 1f;
         /// <summary>Interpolation factor between the previous and current tick, 0..1.</summary>
         public float Alpha { get; private set; }
 
@@ -26,7 +28,7 @@ namespace MFR.Game
         private float _accumulator;
         private Vector3[] _prevPlayers, _curPlayers;
         private Vector3 _prevBall, _curBall;
-        private readonly PlayerInput[] _idle = new PlayerInput[4];
+        private readonly PlayerInput[] _idle = new PlayerInput[Squad.MaxPlayers];
 
         public void Init(MatchSim sim)
         {
@@ -63,7 +65,7 @@ namespace MFR.Game
         {
             if (Sim == null || Paused) return;
             float dt = Sim.Config.Dt;
-            int n = TicksToRun(ref _accumulator, Time.unscaledDeltaTime * TimeScale, dt, MaxCatchUpTicks);
+            int n = TicksToRun(ref _accumulator, Time.unscaledDeltaTime * TimeScale * Pace, dt, MaxCatchUpTicks);
             for (int i = 0; i < n; i++) StepOnce();
             Alpha = Mathf.Clamp01(_accumulator / dt);
         }

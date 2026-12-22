@@ -7,8 +7,8 @@ namespace MFR.Editor
     /// <summary>Applies the project-wide player settings. Run from batch mode or the menu.</summary>
     public static class ProjectSetup
     {
-        public const string BundleId = "com.firstoption.minifootballrivals";
-        public const string ProductName = "Mini Football Rivals";
+        public const string BundleId = "com.firstoption.goalrusharena";
+        public const string ProductName = "Goal Rush Arena";
 
         [MenuItem("MFR/Apply Project Settings")]
         public static void Apply()
@@ -34,6 +34,11 @@ namespace MFR.Editor
             // Classic activity entry point: our invite-link intent filter merges into UnityPlayerActivity.
             PlayerSettings.Android.applicationEntry = AndroidApplicationEntry.Activity;
             PlayerSettings.iOS.iOSUrlSchemes = new[] { MFR.Core.Net.InviteLink.Scheme };
+
+            // No "Made with Unity" screen: it held every start-up for a few seconds and its logo texture was the
+            // biggest single asset in the web download. Optional on every licence since Unity 6.
+            PlayerSettings.SplashScreen.show = false;
+            PlayerSettings.SplashScreen.showUnityLogo = false;
 
             AssetDatabase.SaveAssets();
             Debug.Log("[MFR] Project settings applied.");

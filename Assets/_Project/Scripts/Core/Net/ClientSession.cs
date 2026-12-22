@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Numerics;
 
@@ -110,9 +110,8 @@ namespace MFR.Core.Net
 
         private void StartMatch(StartMatchMessage st)
         {
-            var config = MatchConfig.Default;
-            config.MatchSeconds = st.MatchSeconds;
-            Sim = new MatchSim(config, st.Seed, new MatchOptions { ResolveDraws = st.Mode == MatchMode.Ranked, TeamSize = st.TeamSize });
+            var config = ServerSession.ConfigFor(st.TeamSize, st.MatchSeconds);
+            Sim = new MatchSim(config, st.Seed, new MatchOptions { ResolveDraws = st.Mode == MatchMode.Ranked, TeamSize = st.TeamSize, Keepers = true });
             Mode = st.Mode;
             MySlot = st.YourSlot;
             PredictedPlayer = MySlot >= 0 ? new PlayerSim(MySlot, Sim.Players[MySlot].Team, config) : null;
@@ -131,6 +130,8 @@ namespace MFR.Core.Net
             dst.Stamina = src.Stamina; dst.StunTimer = src.StunTimer; dst.TackleCooldown = src.TackleCooldown;
             dst.KickLockout = src.KickLockout; dst.ShootCharge = src.ShootCharge;
             dst.IsSprinting = src.IsSprinting; dst.Exhausted = src.Exhausted;
+            dst.Action = src.Action; dst.ActionTimer = src.ActionTimer; dst.ActionDir = src.ActionDir;
+            dst.SkillCooldown = src.SkillCooldown; dst.EvadeTimer = src.EvadeTimer;
         }
 
         private void OnSnapshot(SnapshotMessage sm)

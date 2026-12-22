@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Numerics;
 using System.Text;
@@ -173,7 +173,7 @@ namespace MFR.Core.Net
         {
             w.Write(Quantize(i.Move.X));
             w.Write(Quantize(i.Move.Y));
-            byte f = (byte)((i.Sprint ? 1 : 0) | (i.PassPressed ? 2 : 0) | (i.ShootHeld ? 4 : 0) | (i.TacklePressed ? 8 : 0) | (i.SwitchPressed ? 16 : 0));
+            byte f = (byte)((i.Sprint ? 1 : 0) | (i.PassPressed ? 2 : 0) | (i.ShootHeld ? 4 : 0) | (i.TacklePressed ? 8 : 0) | (i.SwitchPressed ? 16 : 0) | (i.SkillPressed ? 32 : 0));
             w.Write(f);
         }
 
@@ -189,6 +189,7 @@ namespace MFR.Core.Net
                 ShootHeld = (f & 4) != 0,
                 TacklePressed = (f & 8) != 0,
                 SwitchPressed = (f & 16) != 0,
+                SkillPressed = (f & 32) != 0,
             };
         }
 
@@ -196,6 +197,25 @@ namespace MFR.Core.Net
         private static void W(BinaryWriter w, Vector3 v) { w.Write(v.X); w.Write(v.Y); w.Write(v.Z); }
         private static Vector2 R2(BinaryReader r) => new Vector2(r.ReadSingle(), r.ReadSingle());
         private static Vector3 R3(BinaryReader r) => new Vector3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
+
+        private const int OptionalCount = 10;
+
+        private static bool HasOptional(PlayerState p, int k)
+        {
+            switch (k)
+            {
+                case 0: return p.Vel != Vector2.Zero;
+                case 1: return p.StunTimer != 0f;
+                case 2: return p.TackleCooldown != 0f;
+                case 3: return p.KickLockout != 0f;
+                case 4: return p.ShootCharge != 0f;
+                case 5: return p.Action != PlayerAction.None || p.ActionTimer != 0f || p.ActionDir != Vector2.Zero;
+                case 6: return p.SkillCooldown != 0f;
+                case 7: return p.EvadeTimer != 0f;
+                case 8: return p.HoldTime != 0f;
+                default: return p.TouchPhase != 0f;
+            }
+        }
 
         private static void WriteSnapshot(BinaryWriter w, MatchSnapshot s)
         {
@@ -207,19 +227,33 @@ namespace MFR.Core.Net
             w.Write((byte)s.KickoffTeam);
             w.Write((short)s.KickoffCount);
             w.Write(s.Owner); w.Write(s.LastTouch); w.Write(s.LastScorer); w.Write(s.LastGoalTeam);
+            w.Write(s.PassTarget); w.Write(s.PassTimer);
             W(w, s.BallPos); W(w, s.BallVel);
             w.Write(s.Extra);
             w.Write(s.SoGoalsBlue); w.Write(s.SoGoalsRed); w.Write(s.SoKicksBlue); w.Write(s.SoKicksRed);
             w.Write(s.SoKickingTeam); w.Write(s.SoStage); w.Write(s.SoKicker); w.Write(s.SoKeeper); w.Write(s.SoDive); w.Write(s.SoLastScored); w.Write(s.SoTimer);
-            w.Write(s.LinkBlue); w.Write(s.LinkRed);
             w.Write(s.BallSpin);
             foreach (var p in s.Players)
             {
-                W(w, p.Pos); W(w, p.Vel); W(w, p.Facing);
-                w.Write(p.Stamina); w.Write(p.StunTimer); w.Write(p.TackleCooldown); w.Write(p.KickLockout); w.Write(p.ShootCharge);
-                w.Write((byte)((p.Sprinting ? 1 : 0) | (p.Exhausted ? 2 : 0)));
+                // Benched slots send one byte; for the rest only timers that are running (most are zero).
+                w.Write((byte)((p.Sprinting ? 1 : 0) | (p.Exhausted ? 2 : 0) | (p.Active ? 4 : 0)));
+                if (!p.Active) continue;
+                W(w, p.Pos); W(w, p.Facing); w.Write(p.Stamina);
+                ushort mask = 0;
+                for (int k = 0; k < OptionalCount; k++) if (HasOptional(p, k)) mask |= (ushort)(1 << k);
+                w.Write(mask);
+                if ((mask & 1) != 0) W(w, p.Vel);
+                if ((mask & 2) != 0) w.Write(p.StunTimer);
+                if ((mask & 4) != 0) w.Write(p.TackleCooldown);
+                if ((mask & 8) != 0) w.Write(p.KickLockout);
+                if ((mask & 16) != 0) w.Write(p.ShootCharge);
+                if ((mask & 32) != 0) { w.Write((byte)p.Action); w.Write(p.ActionTimer); W(w, p.ActionDir); }
+                if ((mask & 64) != 0) w.Write(p.SkillCooldown);
+                if ((mask & 128) != 0) w.Write(p.EvadeTimer);
+                if ((mask & 256) != 0) w.Write(p.HoldTime);
+                if ((mask & 512) != 0) w.Write(p.TouchPhase);
             }
-            for (int t = 0; t < 2; t++) { w.Write(s.Shots[t]); w.Write(s.Passes[t]); w.Write(s.Tackles[t]); w.Write(s.DuoStrikes[t]); }
+            for (int t = 0; t < 2; t++) { w.Write(s.Shots[t]); w.Write(s.Passes[t]); w.Write(s.Tackles[t]); w.Write(s.Saves[t]); w.Write(s.Skills[t]); }
             w.Write((byte)Math.Min(255, s.Events.Count));
             for (int i = 0; i < Math.Min(255, s.Events.Count); i++)
             {
@@ -237,21 +271,34 @@ namespace MFR.Core.Net
             s.KickoffTeam = (Team)r.ReadByte();
             s.KickoffCount = r.ReadInt16();
             s.Owner = r.ReadSByte(); s.LastTouch = r.ReadSByte(); s.LastScorer = r.ReadSByte(); s.LastGoalTeam = r.ReadSByte();
+            s.PassTarget = r.ReadSByte(); s.PassTimer = r.ReadSingle();
             s.BallPos = R3(r); s.BallVel = R3(r);
             s.Extra = r.ReadByte();
             s.SoGoalsBlue = r.ReadByte(); s.SoGoalsRed = r.ReadByte(); s.SoKicksBlue = r.ReadByte(); s.SoKicksRed = r.ReadByte();
             s.SoKickingTeam = r.ReadByte(); s.SoStage = r.ReadByte(); s.SoKicker = r.ReadByte(); s.SoKeeper = r.ReadByte(); s.SoDive = r.ReadSByte(); s.SoLastScored = r.ReadBoolean(); s.SoTimer = r.ReadSingle();
-            s.LinkBlue = r.ReadByte(); s.LinkRed = r.ReadByte();
             s.BallSpin = r.ReadSingle();
             foreach (var p in s.Players)
             {
-                p.Pos = R2(r); p.Vel = R2(r); p.Facing = R2(r);
-                p.Stamina = r.ReadSingle(); p.StunTimer = r.ReadSingle(); p.TackleCooldown = r.ReadSingle(); p.KickLockout = r.ReadSingle(); p.ShootCharge = r.ReadSingle();
                 byte f = r.ReadByte();
                 p.Sprinting = (f & 1) != 0;
                 p.Exhausted = (f & 2) != 0;
+                p.Active = (f & 4) != 0;
+                if (!p.Active) continue;
+                p.Pos = R2(r); p.Facing = R2(r); p.Stamina = r.ReadSingle();
+                int mask = r.ReadUInt16();
+                p.Vel = (mask & 1) != 0 ? R2(r) : Vector2.Zero;
+                p.StunTimer = (mask & 2) != 0 ? r.ReadSingle() : 0f;
+                p.TackleCooldown = (mask & 4) != 0 ? r.ReadSingle() : 0f;
+                p.KickLockout = (mask & 8) != 0 ? r.ReadSingle() : 0f;
+                p.ShootCharge = (mask & 16) != 0 ? r.ReadSingle() : 0f;
+                if ((mask & 32) != 0) { p.Action = (PlayerAction)r.ReadByte(); p.ActionTimer = r.ReadSingle(); p.ActionDir = R2(r); }
+                else { p.Action = PlayerAction.None; p.ActionTimer = 0f; p.ActionDir = Vector2.Zero; }
+                p.SkillCooldown = (mask & 64) != 0 ? r.ReadSingle() : 0f;
+                p.EvadeTimer = (mask & 128) != 0 ? r.ReadSingle() : 0f;
+                p.HoldTime = (mask & 256) != 0 ? r.ReadSingle() : 0f;
+                p.TouchPhase = (mask & 512) != 0 ? r.ReadSingle() : 0f;
             }
-            for (int t = 0; t < 2; t++) { s.Shots[t] = r.ReadInt16(); s.Passes[t] = r.ReadInt16(); s.Tackles[t] = r.ReadInt16(); s.DuoStrikes[t] = r.ReadInt16(); }
+            for (int t = 0; t < 2; t++) { s.Shots[t] = r.ReadInt16(); s.Passes[t] = r.ReadInt16(); s.Tackles[t] = r.ReadInt16(); s.Saves[t] = r.ReadInt16(); s.Skills[t] = r.ReadInt16(); }
             int n = r.ReadByte();
             s.Events.Clear();
             for (int i = 0; i < n; i++) s.Events.Add(new SimEvent((SimEventType)r.ReadByte(), r.ReadSByte(), r.ReadSByte()));

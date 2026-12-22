@@ -1,4 +1,4 @@
-﻿using MFR.Core;
+using MFR.Core;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -15,18 +15,34 @@ namespace MFR.Game
         public System.Func<int> ControlledId;
         public System.Action OnPause;
         public Text WorldScore, WorldClock;
+        /// <summary>Short team names on the scoreboards (the cup shows the rival club here).</summary>
+        public string BlueName = "BLUE", RedName = "RED";
 
         private Text _blueScore, _redScore, _clock, _countdown, _banner, _bannerSub, _hint, _phaseLabel, _penalties, _prompt, _status;
         /// <summary>Online status line (connection, ping); empty hides it.</summary>
         public string Status = "";
         private Image _stamina, _staminaBack;
-        private readonly Image[] _pips = new Image[6];
-        private Text _linkPop;
-        private float _linkPopTimer, _duoTimer;
+        // Floating over your footballer: a pointer, shot power while you hold SHOOT, sprint energy while it is low.
+        private RectTransform _tag;
+        private Image _tagArrow, _powerFill, _energyFill;
+        private CanvasGroup _powerGroup, _energyGroup;
+        private float _power, _powerHold;
+        private Image[] _pointers;
+        private Camera _cam;
+        private Text _pop;
+        private float _popTimer;
         private RectTransform _bannerRoot;
         private float _bannerTimer, _goTimer;
         private MatchPhase _lastPhase = MatchPhase.Countdown;
         private Canvas _info, _controls;
+        private GameObject _hintRoot;
+        private bool _controlsAllowed = true;
+        private bool _tutorial;
+        private GameObject _board;
+
+        private const string KeyHelp =
+            "<color=#FFD133>WASD</color> MOVE   <color=#FFD133>SHIFT</color> SPRINT   <color=#FFD133>J</color> PASS   " +
+            "<color=#FFD133>HOLD SPACE</color> SHOOT   <color=#FFD133>I</color> SKILL   <color=#FFD133>L</color> TACKLE/SLIDE   <color=#FFD133>Q</color> SWITCH   <color=#FFD133>P</color> PAUSE";
 
         public void Build()
         {
@@ -37,12 +53,13 @@ namespace MFR.Game
 
             var board = Ui.Panel("Scoreboard", safe, Palette.Panel);
             Ui.Place(board.rectTransform, new Vector2(0.5f, 1f), new Vector2(0, -14), new Vector2(560, 150));
+            _board = board.gameObject;
             var blueChip = Ui.Image("BlueChip", board.transform, Palette.Blue, Textures.RoundedSprite());
             Ui.Place(blueChip.rectTransform, new Vector2(0f, 0.5f), new Vector2(18, 18), new Vector2(130, 62), new Vector2(0f, 0.5f));
-            Ui.Stretch(Ui.Text("Name", blueChip.transform, "BLUE", 34, Color.white).rectTransform);
+            Ui.Stretch(Ui.Text("Name", blueChip.transform, BlueName, 34, Color.white).rectTransform);
             var redChip = Ui.Image("RedChip", board.transform, Palette.Red, Textures.RoundedSprite());
             Ui.Place(redChip.rectTransform, new Vector2(1f, 0.5f), new Vector2(-18, 18), new Vector2(130, 62), new Vector2(1f, 0.5f));
-            Ui.Stretch(Ui.Text("Name", redChip.transform, "RED", 34, Color.white).rectTransform);
+            Ui.Stretch(Ui.Text("Name", redChip.transform, RedName, 34, Color.white).rectTransform);
             _blueScore = Ui.Text("BlueScore", board.transform, "0", 64, Color.white);
             Ui.Place(_blueScore.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(-70, 20), new Vector2(90, 80));
             Ui.Place(Ui.Text("Dash", board.transform, "-", 54, Color.white).rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0, 22), new Vector2(40, 80));
@@ -66,17 +83,9 @@ namespace MFR.Game
             Ui.Place(_bannerSub.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0, -110), new Vector2(1100, 90));
             _bannerRoot.gameObject.SetActive(false);
 
-            // DUO LINK charge pips under each team's chip.
-            for (int team = 0; team < 2; team++)
-                for (int k = 0; k < 3; k++)
-                {
-                    var pip = Ui.Image("LinkPip", board.transform, new Color(1f, 1f, 1f, 0.2f), Textures.CircleSprite());
-                    float x = team == 0 ? 40f + k * 34f : -40f - k * 34f;
-                    Ui.Place(pip.rectTransform, new Vector2(team == 0 ? 0f : 1f, 0f), new Vector2(x, 22f), new Vector2(24f, 24f), new Vector2(0.5f, 0.5f));
-                    _pips[team * 3 + k] = pip;
-                }
-            _linkPop = Ui.Text("LinkPop", safe, "", 56, Color.white);
-            Ui.Place(_linkPop.rectTransform, new Vector2(0.5f, 0f), new Vector2(0, 230), new Vector2(1000, 80));
+            // Skill moves, slide tackles and saves get a quick call-out.
+            _pop = Ui.Text("Pop", safe, "", 60, Color.white);
+            Ui.Place(_pop.rectTransform, new Vector2(0.5f, 0f), new Vector2(0, 240), new Vector2(1100, 90));
 
             _phaseLabel = Ui.Text("Phase", board.transform, "", 26, Palette.Gold);
             Ui.Place(_phaseLabel.rectTransform, new Vector2(0.5f, 0f), new Vector2(0, -26), new Vector2(400, 34));
@@ -88,29 +97,160 @@ namespace MFR.Game
             Ui.Place(_status.rectTransform, new Vector2(0f, 1f), new Vector2(30, -30), new Vector2(700, 40), new Vector2(0f, 1f));
             _status.alignment = TextAnchor.UpperLeft;
 
-            _hint = Ui.Text("Hint", safe, "", 30, new Color(1f, 1f, 1f, 0.8f));
-            Ui.Place(_hint.rectTransform, new Vector2(0.5f, 0f), new Vector2(0, 40), new Vector2(1200, 50));
+            // Keyboard help for the first seconds of a match (desktop only).
+            var hintBg = Ui.Panel("Hint", safe, new Color(0.05f, 0.08f, 0.16f, 0.78f));
+            Ui.Place(hintBg.rectTransform, new Vector2(0.5f, 0f), new Vector2(0, 30), new Vector2(1760, 76), new Vector2(0.5f, 0f));
+            _hint = Ui.Text("Text", hintBg.transform, KeyHelp, 28, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold, false);
+            _hint.supportRichText = true;
+            Ui.Stretch(_hint.rectTransform, 10f);
+            _hintRoot = hintBg.gameObject;
 
-            // Controls layer (physical millimetres).
+            // Controls layer: 70 units = screen height. PES-style layout: small joystick bottom-left, a tight
+            // cluster bottom-right with SHOOT largest in the corner, PASS beside it, the rest arced around.
             _controls = Ui.Canvas("Controls", 5, physicalSize: true);
             _controls.transform.SetParent(transform, false);
-            var csafe = Ui.SafeArea(_controls.transform);
+            // Everything inside is drawn at the player's chosen BUTTON SIZE setting.
+            var csafe = Ui.Rect("Scaled", Ui.SafeArea(_controls.transform));
+            csafe.gameObject.AddComponent<ScaledFill>();
             Input = gameObject.AddComponent<TouchInputSource>();
             Input.Joystick = VirtualJoystick.Create(csafe);
-            Input.Shoot = ActionButton.Create(csafe, "SHOOT", new Color(1f, 0.35f, 0.25f), 21f, new Vector2(-19f, 19f));
-            Input.Pass = ActionButton.Create(csafe, "PASS", new Color(0.2f, 0.65f, 1f), 15f, new Vector2(-43f, 12f));
-            Input.Tackle = ActionButton.Create(csafe, "TACKLE", new Color(1f, 0.7f, 0.15f), 15f, new Vector2(-40f, 35f));
-            Input.Sprint = ActionButton.Create(csafe, "SPRINT", new Color(0.3f, 0.85f, 0.4f), 13f, new Vector2(-63f, 10f));
-            Input.Switch = ActionButton.Create(csafe, "SWITCH", new Color(0.65f, 0.5f, 1f), 12f, new Vector2(-17f, 43f));
+            Input.Shoot = ActionButton.Create(csafe, "SHOOT", new Color(1f, 0.35f, 0.25f), 12f, new Vector2(-10.5f, 10.5f));
+            Input.Pass = ActionButton.Create(csafe, "PASS", new Color(0.2f, 0.65f, 1f), 10f, new Vector2(-25f, 7.5f));
+            Input.Tackle = ActionButton.Create(csafe, "TACKLE", new Color(1f, 0.7f, 0.15f), 9f, new Vector2(-23f, 21f));
+            Input.Switch = ActionButton.Create(csafe, "SWITCH", new Color(0.65f, 0.5f, 1f), 8.5f, new Vector2(-9.5f, 25f));
+            Input.Sprint = ActionButton.Create(csafe, "SPRINT", new Color(0.3f, 0.85f, 0.4f), 9f, new Vector2(-38.5f, 7f));
+            Input.Skill = ActionButton.Create(csafe, "SKILL", new Color(1f, 0.4f, 0.75f), 9f, new Vector2(-36f, 19.5f));
             Input.Wire();
+            _controls.gameObject.SetActive(Platform.WantsTouchControls);
 
             _staminaBack = Ui.Image("StaminaBack", Input.Sprint.transform, new Color(0f, 0f, 0f, 0.45f), Textures.RoundedSprite());
-            Ui.Place(_staminaBack.rectTransform, new Vector2(0.5f, 1f), new Vector2(0, 3f), new Vector2(13f, 2.2f), new Vector2(0.5f, 0f));
+            Ui.Place(_staminaBack.rectTransform, new Vector2(0.5f, 1f), new Vector2(0, 1.2f), new Vector2(8f, 1.3f), new Vector2(0.5f, 0f));
             _stamina = Ui.Image("Stamina", _staminaBack.transform, new Color(0.4f, 1f, 0.5f), Textures.RoundedSprite());
             _stamina.rectTransform.anchorMin = Vector2.zero;
             _stamina.rectTransform.anchorMax = new Vector2(1f, 1f);
             _stamina.rectTransform.pivot = new Vector2(0f, 0.5f);
             _stamina.rectTransform.offsetMin = _stamina.rectTransform.offsetMax = Vector2.zero;
+
+            BuildPlayerTag();
+        }
+
+        private void BuildPlayerTag()
+        {
+            // Everything here sits under the rest of the HUD and is placed in screen pixels from the bottom-left.
+            var root = _info.transform;
+            _tag = Ui.Rect("PlayerTag", root);
+            _tag.SetAsFirstSibling();
+            Ui.Place(_tag, Vector2.zero, Vector2.zero, new Vector2(200f, 120f), new Vector2(0.5f, 0f));
+            _tagArrow = Ui.Image("Arrow", _tag, Palette.Gold, Textures.ArrowSprite());
+            Ui.Place(_tagArrow.rectTransform, new Vector2(0.5f, 0f), Vector2.zero, new Vector2(36f, 30f), new Vector2(0.5f, 0f));
+            _energyGroup = Bar("Energy", _tag, 44f, new Vector2(116f, 13f), out _energyFill);
+            _powerGroup = Bar("Power", _tag, 64f, new Vector2(176f, 24f), out _powerFill);
+
+            // Edge pointers to team-mates and the ball when they are out of the picture.
+            _pointers = new Image[Squad.MaxPlayers + 1];
+            for (int i = 0; i < _pointers.Length; i++)
+            {
+                var img = Ui.Image("Pointer", root, Color.white, Textures.ArrowSprite());
+                img.rectTransform.SetAsFirstSibling();
+                Ui.Place(img.rectTransform, Vector2.zero, Vector2.zero, new Vector2(44f, 38f), new Vector2(0.5f, 0.5f));
+                img.gameObject.SetActive(false);
+                _pointers[i] = img;
+            }
+
+            // A soft dark frame around the picture, under the controls so the buttons stay bright.
+            var frame = Ui.Canvas("Frame", 1);
+            frame.transform.SetParent(transform, false);
+            Destroy(frame.GetComponent<GraphicRaycaster>());
+            Ui.Stretch(Ui.Image("Vignette", frame.transform, new Color(0f, 0.02f, 0.06f, 0.5f), Textures.VignetteSprite()).rectTransform);
+        }
+
+        private static CanvasGroup Bar(string name, Transform parent, float y, Vector2 size, out Image fill)
+        {
+            var back = Ui.Image(name, parent, new Color(0.03f, 0.05f, 0.1f, 0.82f), Textures.RoundedSprite());
+            Ui.Place(back.rectTransform, new Vector2(0.5f, 0f), new Vector2(0f, y), size, new Vector2(0.5f, 0f));
+            fill = Ui.Image("Fill", back.transform, Color.white, Textures.RoundedSprite());
+            var rt = fill.rectTransform;
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.pivot = new Vector2(0f, 0.5f);
+            rt.offsetMin = new Vector2(3f, 3f);
+            rt.offsetMax = new Vector2(-3f, -3f);
+            var group = back.gameObject.AddComponent<CanvasGroup>();
+            group.alpha = 0f;
+            group.blocksRaycasts = group.interactable = false;
+            return group;
+        }
+
+        private static readonly Color BarGreen = new Color(0.4f, 1f, 0.5f), BarAmber = new Color(1f, 0.82f, 0.2f), BarRed = new Color(1f, 0.36f, 0.28f);
+
+        private void UpdatePlayerTag(MatchSim sim, int me, float dt)
+        {
+            if (_tag == null) return;
+            if (_cam == null) _cam = Camera.main;
+            var p = sim.Players[me];
+            bool show = _cam != null && p.Active && _controlsAllowed;
+            if (_tag.gameObject.activeSelf != show) _tag.gameObject.SetActive(show);
+            float k = 1f / Mathf.Max(0.01f, _info.scaleFactor);
+            int used = 0;
+            if (show)
+            {
+                var head = _cam.WorldToScreenPoint(Runner.PlayerPosition(me) + Vector3.up * 2.2f);
+                _tag.anchoredPosition = new Vector2(head.x, head.y) * k;
+                _tagArrow.rectTransform.anchoredPosition = new Vector2(0f, Mathf.Abs(Mathf.Sin(Time.unscaledTime * 4.5f)) * 7f);
+
+                float charge = Mathf.Clamp01(p.ShootCharge / sim.Config.ShotChargeTime);
+                if (charge > 0.001f)
+                {
+                    _power = charge;
+                    _powerHold = 0.35f; // the bar lingers a moment after the strike so you can read what you hit
+                }
+                else _powerHold -= dt;
+                _powerGroup.alpha = Mathf.MoveTowards(_powerGroup.alpha, _powerHold > 0f ? 1f : 0f, dt * 9f);
+                _powerFill.rectTransform.localScale = new Vector3(Mathf.Max(0.03f, _power), 1f, 1f);
+                _powerFill.color = _power < 0.6f ? Color.Lerp(BarGreen, BarAmber, _power / 0.6f) : Color.Lerp(BarAmber, BarRed, (_power - 0.6f) / 0.4f);
+
+                float energy = Mathf.Clamp01(p.Stamina / sim.Config.SprintStamina);
+                bool spent = energy < 0.985f || p.Exhausted;
+                _energyGroup.alpha = Mathf.MoveTowards(_energyGroup.alpha, spent ? 1f : 0f, dt * (spent ? 9f : 1.5f));
+                _energyFill.rectTransform.localScale = new Vector3(Mathf.Max(0.03f, energy), 1f, 1f);
+                _energyFill.color = p.Exhausted ? BarRed : energy < 0.3f ? BarAmber : BarGreen;
+
+                var mates = Color.Lerp(Palette.TeamColor(p.Team), Color.white, 0.25f);
+                for (int i = 0; i < Squad.MaxPlayers; i++)
+                {
+                    var q = sim.Players[i];
+                    if (i != me && q.Active && q.Team == p.Team && !q.IsKeeper) Point(ref used, Runner.PlayerPosition(i) + Vector3.up, mates, k);
+                }
+                Point(ref used, Runner.BallPosition, Color.white, k);
+            }
+            for (; used < _pointers.Length; used++)
+                if (_pointers[used].gameObject.activeSelf) _pointers[used].gameObject.SetActive(false);
+        }
+
+        /// <summary>Shows an arrow at the edge of the screen toward a world point that is out of the picture.</summary>
+        private void Point(ref int used, Vector3 world, Color color, float k)
+        {
+            var sp = _cam.WorldToScreenPoint(world);
+            float w = Screen.width, h = Screen.height;
+            if (sp.z > 0f && sp.x >= 0f && sp.x <= w && sp.y >= 0f && sp.y <= h) return;
+            var centre = new Vector2(w * 0.5f, h * 0.5f);
+            var d = new Vector2(sp.x, sp.y) - centre;
+            if (sp.z < 0f) d = -d;
+            float margin = Mathf.Min(w, h) * 0.06f;
+            float t = Mathf.Min((centre.x - margin) / Mathf.Max(1f, Mathf.Abs(d.x)), (centre.y - margin) / Mathf.Max(1f, Mathf.Abs(d.y)));
+            var img = _pointers[used++];
+            if (!img.gameObject.activeSelf) img.gameObject.SetActive(true);
+            img.color = color;
+            img.rectTransform.anchoredPosition = (centre + d * t) * k;
+            img.rectTransform.localRotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg + 90f);
+        }
+
+        /// <summary>The tutorial shows its own lesson bar: no scoreboard, no key strip.</summary>
+        public void SetTutorialMode()
+        {
+            _tutorial = true;
+            if (_board != null) _board.SetActive(false);
+            if (_hintRoot != null) _hintRoot.SetActive(false);
         }
 
         /// <summary>Online each player keeps one footballer: no SWITCH button.</summary>
@@ -121,34 +261,22 @@ namespace MFR.Game
 
         public void SetControlsVisible(bool visible)
         {
-            if (_controls != null) _controls.gameObject.SetActive(visible);
+            _controlsAllowed = visible;
+            if (_controls != null) _controls.gameObject.SetActive(visible && Platform.WantsTouchControls);
+            if (_hintRoot != null && !visible) _hintRoot.SetActive(false);
         }
 
-        /// <summary>DUO LINK charged: a quick pop of the new level.</summary>
-        public void ShowLinkCharge(Team team, int level, bool ours)
+        /// <summary>A short call-out over the pitch ("RAINBOW FLICK!", "WHAT A SAVE!").</summary>
+        public void ShowPop(string text, Color color, float seconds = 1.2f)
         {
-            bool full = level >= 3;
-            _linkPop.text = full ? (ours ? "LINK FULL - NEXT GOAL COUNTS DOUBLE!" : $"{Palette.TeamName(team)} LINK FULL!") : $"LINK {level}/3";
-            _linkPop.color = Color.Lerp(Palette.TeamColor(team), Color.white, 0.35f);
-            _linkPop.rectTransform.localScale = Vector3.one * 1.5f;
-            _linkPopTimer = full ? 2.2f : 1.1f;
-        }
-
-        /// <summary>DUO STRIKE: replaces the goal banner for this goal.</summary>
-        public void ShowDuoStrike(Team scorer, bool ours)
-        {
-            _bannerRoot.gameObject.SetActive(true);
-            _bannerTimer = 3f;
-            _duoTimer = 3f;
-            _banner.text = "DUO STRIKE!";
-            _banner.color = Palette.Gold;
-            _bannerSub.text = ours ? "LINKED UP - THAT GOAL COUNTS DOUBLE!" : $"{Palette.TeamName(scorer)} SCORE A DOUBLE";
-            _bannerRoot.localScale = Vector3.one * 2.6f;
+            _pop.text = text;
+            _pop.color = color;
+            _pop.rectTransform.localScale = Vector3.one * 1.5f;
+            _popTimer = seconds;
         }
 
         public void ShowGoal(Team scorer, bool ours, int? scorerId)
         {
-            if (_duoTimer > 0f) return;
             _banner.text = "GOAL!";
             _bannerRoot.gameObject.SetActive(true);
             _bannerTimer = 2.6f;
@@ -172,7 +300,7 @@ namespace MFR.Game
             _blueScore.text = sim.ScoreBlue.ToString();
             _redScore.text = sim.ScoreRed.ToString();
             _clock.text = FormatClock(sim.TimeRemaining);
-            if (WorldScore != null) WorldScore.text = $"BLUE {sim.ScoreBlue} - {sim.ScoreRed} RED";
+            if (WorldScore != null) WorldScore.text = $"{BlueName} {sim.ScoreBlue} - {sim.ScoreRed} {RedName}";
             if (WorldClock != null) WorldClock.text = FormatClock(sim.TimeRemaining);
 
             if (sim.Phase != _lastPhase)
@@ -214,38 +342,26 @@ namespace MFR.Game
                 _stamina.color = p.Exhausted ? new Color(1f, 0.4f, 0.3f) : new Color(0.4f, 1f, 0.5f);
             }
 
+            UpdatePlayerTag(sim, id, dt);
             UpdateSpecialPhases(sim, id);
-            if (sim.Config.LinkEnabled) UpdateLink(sim, dt);
-            else foreach (var pip in _pips) pip.enabled = false;
+            if (_popTimer > 0f)
+            {
+                _popTimer -= dt;
+                _pop.rectTransform.localScale = Vector3.Lerp(_pop.rectTransform.localScale, Vector3.one, 1f - Mathf.Exp(-10f * dt));
+                if (_popTimer <= 0f) _pop.text = "";
+            }
             if (sim.TeamSize == 1) HideSwitch();
             _status.text = Status ?? "";
 
-            bool desktop = !Application.isMobilePlatform;
-            _hint.text = desktop && sim.Tick < 50 * 12
-                ? "WASD move · Shift sprint · J pass · hold K shoot · L tackle · Space switch"
-                : "";
-        }
-
-        private void UpdateLink(MatchSim sim, float dt)
-        {
-            for (int team = 0; team < 2; team++)
+            bool touch = Platform.WantsTouchControls;
+            if (_controls != null && _controls.gameObject.activeSelf != (touch && _controlsAllowed))
+                _controls.gameObject.SetActive(touch && _controlsAllowed);
+            if (_hintRoot != null)
             {
-                int charge = sim.Links.Charge((Team)team);
-                bool active = sim.Links.IsActive((Team)team, sim);
-                for (int k = 0; k < 3; k++)
-                {
-                    var c = Palette.TeamColor((Team)team);
-                    bool on = k < charge;
-                    float pulse = charge >= 3 ? 0.75f + 0.25f * Mathf.Sin(Time.time * 10f) : 1f;
-                    _pips[team * 3 + k].color = on ? Color.Lerp(c, Color.white, 0.3f) * pulse : new Color(1f, 1f, 1f, active ? 0.28f : 0.1f);
-                }
-            }
-            if (_duoTimer > 0f) _duoTimer -= dt;
-            if (_linkPopTimer > 0f)
-            {
-                _linkPopTimer -= dt;
-                _linkPop.rectTransform.localScale = Vector3.Lerp(_linkPop.rectTransform.localScale, Vector3.one, 1f - Mathf.Exp(-10f * dt));
-                if (_linkPopTimer <= 0f) _linkPop.text = "";
+                bool show = !_tutorial && !touch && _controlsAllowed && sim.Tick < 50 * 14 && sim.Phase != MatchPhase.Shootout;
+                if (_hintRoot.activeSelf != show) _hintRoot.SetActive(show);
+                if (sim.TeamSize == 1 && _hint.text.Contains("SWITCH"))
+                    _hint.text = KeyHelp.Replace("   <color=#FFD133>Q</color> SWITCH", "");
             }
         }
 
@@ -260,7 +376,7 @@ namespace MFR.Game
                 return;
             }
             _countdown.text = "";
-            _penalties.text = $"BLUE {Dots(so.Goals[0], so.Kicks[0])}   {so.Goals[0]} - {so.Goals[1]}   {Dots(so.Goals[1], so.Kicks[1])} RED";
+            _penalties.text = $"{BlueName} {Dots(so.Goals[0], so.Kicks[0])}   {so.Goals[0]} - {so.Goals[1]}   {Dots(so.Goals[1], so.Kicks[1])} {RedName}";
             string prompt = "";
             if (so.Stage == ShootoutStage.Aim || so.Stage == ShootoutStage.Setup)
             {

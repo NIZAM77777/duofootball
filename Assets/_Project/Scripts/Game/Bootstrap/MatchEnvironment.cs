@@ -10,9 +10,10 @@ namespace MFR.Game
         {
             RenderSettings.skybox = null;
             RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.62f, 0.68f, 0.85f);
-            RenderSettings.ambientEquatorColor = new Color(0.5f, 0.55f, 0.6f);
-            RenderSettings.ambientGroundColor = new Color(0.28f, 0.33f, 0.28f);
+            // Dusk under floodlights: cool, fairly dark fill so the lit pitch stands out against the stands.
+            RenderSettings.ambientSkyColor = new Color(0.46f, 0.54f, 0.8f);
+            RenderSettings.ambientEquatorColor = new Color(0.36f, 0.42f, 0.55f);
+            RenderSettings.ambientGroundColor = new Color(0.2f, 0.26f, 0.24f);
             // No fog: scenes are built at runtime, so the build strips fog shader variants and lit objects would vanish.
             RenderSettings.fog = false;
             RenderSettings.fogMode = FogMode.Linear;
@@ -23,8 +24,8 @@ namespace MFR.Game
             var go = new GameObject("Sun");
             var light = go.AddComponent<Light>();
             light.type = LightType.Directional;
-            light.color = new Color(1f, 0.96f, 0.88f);
-            light.intensity = 1.25f;
+            light.color = new Color(1f, 0.98f, 0.94f);
+            light.intensity = 1.38f;
             light.shadows = LightShadows.Hard;
             light.shadowStrength = 0.65f;
             go.transform.rotation = Quaternion.Euler(58f, -30f, 0f);

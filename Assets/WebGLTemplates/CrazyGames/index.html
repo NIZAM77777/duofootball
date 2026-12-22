@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1.0, user-scalable=no, shrink-to-fit=yes">
+  <title>{{{ PRODUCT_NAME }}}</title>
+  <!-- Start fetching the code as soon as the page is read, before any script runs. -->
+  <link rel="preconnect" href="https://sdk.crazygames.com" crossorigin>
+  <link rel="preload" href="splash.jpg" as="image">
+  <link rel="preload" href="Build/{{{ LOADER_FILENAME }}}" as="script">
+  <link rel="preload" href="Build/{{{ FRAMEWORK_FILENAME }}}" as="script">
+  <style>
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #0b1730; }
+    /* CrazyGames: no text selection or long-press callouts on mobile. */
+    body { -webkit-user-select: none; -moz-user-select: none; -ms-user-select: none; user-select: none; -webkit-touch-callout: none; }
+    #unity-canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; background: #0b1730; outline: none; touch-action: none; }
+    #loader { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+              background: #0b1730; font-family: "Arial Black", "Arial Bold", Impact, Arial, Helvetica, sans-serif; color: #fff;
+              transition: opacity .3s; z-index: 2; overflow: hidden; }
+    /* The cover art, blurred, fills the window behind the sharp copy in the middle. */
+    #loader:before { content: ""; position: absolute; inset: -6%; background: url(splash.jpg) center / cover no-repeat;
+              filter: blur(22px) brightness(.5) saturate(1.1); }
+    #loader .art { position: relative; z-index: 1; width: min(62vh, 86vw); height: min(62vh, 86vw); border-radius: min(3vh, 26px);
+              background: #12275c url(splash.jpg) center / cover no-repeat;
+              box-shadow: 0 14px 40px rgba(0,0,0,.55), 0 0 0 3px rgba(255,255,255,.14); }
+    #loader .bar { position: relative; z-index: 1; width: min(62vh, 86vw); height: 20px; margin-top: 3.4vh; border-radius: 12px;
+              background: rgba(255,255,255,.18); overflow: hidden; box-shadow: 0 2px 0 rgba(0,0,0,.35); }
+    #loader .fill { width: 3%; height: 100%; border-radius: 12px; background: linear-gradient(#ffe26a, #ffb81f); transition: width .25s linear; }
+    #loader .hint { position: relative; z-index: 1; margin-top: 2vh; font: 700 min(2.8vw, 20px) Arial, Helvetica, sans-serif; opacity: .9;
+              text-shadow: 0 2px 4px rgba(0,0,0,.6); }
+  </style>
+</head>
+<body>
+  <canvas id="unity-canvas" tabindex="-1"></canvas>
+  <div id="loader">
+    <div class="art" role="img" aria-label="Goal Rush Arena"></div>
+    <div class="bar"><div class="fill" id="fill"></div></div>
+    <div class="hint" id="hint">Warming up…</div>
+  </div>
+  <script src="mfrnet.js"></script>
+  <script>
+    var canvas = document.getElementById('unity-canvas');
+    var fill = document.getElementById('fill');
+    var hint = document.getElementById('hint');
+
+    // CrazyGames SDK v3. It loads at the same time as the game files (it used to load first, which delayed the
+    // download). The game's start waits for it below, so invite links, the player's account and saves are ready
+    // when the first screen appears. Kept only where the SDK says it is on CrazyGames (or "local", its test mode
+    // on localhost); anywhere else the game runs without it. Never waits more than a few seconds.
+    window.__mfrCg = null;
+    var sdkReady = new Promise(function (resolve) {
+      var settled = false;
+      var finish = function () { if (!settled) { settled = true; resolve(); } };
+      setTimeout(finish, 4000);
+      var tag = document.createElement('script');
+      tag.async = true;
+      tag.src = 'https://sdk.crazygames.com/crazygames-sdk-v3.js';
+      tag.onload = function () {
+        try {
+          Promise.resolve(window.CrazyGames.SDK.init()).then(function () {
+            var sdk = window.CrazyGames.SDK;
+            if (sdk.environment !== 'disabled') window.__mfrCg = sdk;
+            // Tell CrazyGames when loading starts and ends, so its load-time check measures the download and
+            // start-up only.
+            try { if (window.__mfrCg) sdk.game.loadingStart(); } catch (e) {}
+            finish();
+          }, finish);
+        } catch (e) { finish(); }
+      };
+      tag.onerror = finish;
+      document.head.appendChild(tag);
+    });
+
+    var config = {
+      dataUrl: "Build/{{{ DATA_FILENAME }}}",
+      frameworkUrl: "Build/{{{ FRAMEWORK_FILENAME }}}",
+#if USE_WASM
+      codeUrl: "Build/{{{ CODE_FILENAME }}}",
+#endif
+#if SYMBOLS_FILENAME
+      symbolsUrl: "Build/{{{ SYMBOLS_FILENAME }}}",
+#endif
+      streamingAssetsUrl: "StreamingAssets",
+      companyName: {{{ JSON.stringify(COMPANY_NAME) }}},
+      productName: {{{ JSON.stringify(PRODUCT_NAME) }}},
+      productVersion: {{{ JSON.stringify(PRODUCT_VERSION) }}},
+      // Sharp on retina screens without rendering 3x the pixels on phones.
+      devicePixelRatio: Math.min(window.devicePixelRatio || 1, 2),
+      // Saves are written to the browser's storage as they change.
+      autoSyncPersistentDataPath: true,
+      // File names carry a hash of their content: a returning player's game data comes straight from the
+      // browser's own store with no request at all. Code stays in the normal HTTP cache, where the browser
+      // also keeps its compiled form.
+      cacheControl: function (url) { return /\.data(\.br|\.gz)?$/.test(url) ? "immutable" : "no-store"; },
+      // The game files download while the SDK starts; the game itself begins once the SDK has answered.
+      preRun: [function (module) {
+        module.addRunDependency('mfr-sdk');
+        sdkReady.then(function () { module.removeRunDependency('mfr-sdk'); });
+      }],
+    };
+
+    // The bar follows the download, then keeps creeping while the game starts up, so it never looks stuck.
+    var shown = 3, target = 3, done = false;
+    var tips = ['Warming up…', 'Rolling out the pitch…', 'Hold SHOOT longer for more power', 'Tackle on the run to slide in', 'Lacing up the boots…'];
+    var tipAt = 0;
+    var ticker = setInterval(function () {
+      if (done) return;
+      if (target >= 88) target = Math.min(99, target + (99 - target) * 0.06);
+      shown += (target - shown) * 0.35;
+      fill.style.width = shown.toFixed(1) + '%';
+    }, 120);
+    var tipTimer = setInterval(function () { tipAt = (tipAt + 1) % tips.length; hint.textContent = tips[tipAt]; }, 2200);
+
+    var script = document.createElement('script');
+    script.src = "Build/{{{ LOADER_FILENAME }}}";
+    script.onload = function () {
+      createUnityInstance(canvas, config, function (p) {
+        target = Math.max(target, 3 + p * 85 / 0.9);
+      }).then(function (instance) {
+        window.__mfrUnity = instance;
+        done = true;
+        clearInterval(ticker);
+        clearInterval(tipTimer);
+        fill.style.width = '100%';
+        var l = document.getElementById('loader');
+        l.style.opacity = 0;
+        setTimeout(function () { l.remove(); }, 320);
+        canvas.focus();
+        try { if (window.__mfrCg) window.__mfrCg.game.loadingStop(); } catch (e) {}
+      }).catch(function (e) {
+        done = true;
+        clearInterval(tipTimer);
+        hint.textContent = 'Could not start the game: ' + e;
+      });
+    };
+    script.onerror = function () { clearInterval(tipTimer); hint.textContent = 'Could not load the game files. Check your connection and reload.'; };
+    document.body.appendChild(script);
+    window.addEventListener('pointerdown', function () { canvas.focus(); });
+  </script>
+</body>
+</html>

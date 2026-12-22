@@ -4,7 +4,7 @@ using UnityEngine;
 namespace MFR.Game
 {
     /// <summary>
-    /// Invite links. Hosts share "minifootballrivals://join/CODE" through the phone's share sheet (WhatsApp, SMS…);
+    /// Invite links. Hosts share "goalrusharena://join/CODE" through the phone's share sheet (WhatsApp, SMS…);
     /// tapping it opens the game straight into the room. Links pasted into the game, or copied before opening it,
     /// work too.
     /// </summary>
@@ -29,6 +29,9 @@ namespace MFR.Game
             // Already on the menu: join right away. In a match: the menu picks it up when we get back.
             if (MainMenu.Current != null) MainMenu.Current.JoinPendingInvite();
         }
+
+        /// <summary>An invite that arrived another way (a web page's invite link, the portal's join listener).</summary>
+        public static void SetPending(string code) => Pending = code;
 
         /// <summary>Takes the pending invite (once).</summary>
         public static string TakePending()

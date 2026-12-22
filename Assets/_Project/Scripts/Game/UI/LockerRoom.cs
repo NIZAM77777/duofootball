@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using MFR.Core;
 using MFR.Core.Progress;
 using UnityEngine;
@@ -31,46 +31,46 @@ namespace MFR.Game
 
         public static LockerRoom Create(Transform parent, System.Action onBack)
         {
-            var panel = Ui.Panel("LockerRoom", parent, Palette.Panel);
-            Ui.Place(panel.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0, -30), new Vector2(1600, 880));
+            var panel = Ui.Card("LockerRoom", parent, "LOCKER ROOM", new Vector2(1640, 900), -10);
             var lr = panel.gameObject.AddComponent<LockerRoom>();
             var t = panel.transform;
-            Ui.Place(Ui.Text("Title", t, "LOCKER ROOM", 64, Color.white).rectTransform, new Vector2(0.5f, 1f), new Vector2(0, -55), new Vector2(1000, 80));
+            const float top = -Ui.TitleBarHeight - 30f;
 
             // Preview.
             lr._rt = new RenderTexture(512, 768, 16) { name = "LockerPreview" };
             var raw = Ui.Rect("Preview", t).gameObject.AddComponent<RawImage>();
             raw.texture = lr._rt;
-            Ui.Place(raw.rectTransform, new Vector2(0f, 0.5f), new Vector2(60, -20), new Vector2(440, 660), new Vector2(0f, 0.5f));
+            Ui.Place(raw.rectTransform, new Vector2(0f, 1f), new Vector2(60, top), new Vector2(420, 570), new Vector2(0f, 1f));
             lr._name = Ui.Input("Name", t, "YOUR NAME", 40, 16);
-            Ui.Place((RectTransform)lr._name.transform, new Vector2(0f, 0f), new Vector2(60, 40), new Vector2(440, 90), new Vector2(0f, 0f));
+            Ui.Place((RectTransform)lr._name.transform, new Vector2(0f, 0f), new Vector2(60, 45), new Vector2(420, 90), new Vector2(0f, 0f));
             lr._name.text = ProfileStore.Current.Name;
             lr._name.onEndEdit.AddListener(v => { ProfileStore.Rename(v); lr._name.text = ProfileStore.Current.Name; });
 
             // Tabs.
             var tabs = Ui.Rect("Tabs", t);
-            Ui.Place(tabs, new Vector2(0f, 1f), new Vector2(560, -130), new Vector2(980, 90), new Vector2(0f, 1f));
+            Ui.Place(tabs, new Vector2(0f, 1f), new Vector2(540, top), new Vector2(1040, 86), new Vector2(0f, 1f));
             Ui.HStack(tabs, 12);
             foreach (var (slot, label) in Tabs)
             {
                 var s = slot;
-                lr._tabButtons.Add(Ui.Button(label, tabs, label, new Color(0.25f, 0.28f, 0.4f), () => { lr._slot = s; lr.Refresh(); }, 32));
+                lr._tabButtons.Add(Ui.Button(label, tabs, label, Ui.ChipOff, () => { lr._slot = s; lr.Refresh(); }, 32));
             }
 
             lr._wallet = Ui.Text("Wallet", t, "", 34, Palette.Gold, TextAnchor.MiddleRight);
-            Ui.Place(lr._wallet.rectTransform, new Vector2(1f, 1f), new Vector2(-60, -60), new Vector2(600, 50), new Vector2(1f, 1f));
+            Ui.Place(lr._wallet.rectTransform, new Vector2(0f, 0f), new Vector2(540, 45), new Vector2(620, 90), new Vector2(0f, 0f));
+            lr._wallet.alignment = TextAnchor.MiddleLeft;
 
             var grid = Ui.Rect("Grid", t);
-            Ui.Place(grid, new Vector2(0f, 1f), new Vector2(560, -240), new Vector2(980, 480), new Vector2(0f, 1f));
+            Ui.Place(grid, new Vector2(0f, 1f), new Vector2(540, top - 116), new Vector2(1040, 400), new Vector2(0f, 1f));
             var g = grid.gameObject.AddComponent<GridLayoutGroup>();
-            g.cellSize = new Vector2(310, 110);
-            g.spacing = new Vector2(25, 20);
+            g.cellSize = new Vector2(330, 112);
+            g.spacing = new Vector2(25, 22);
             g.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
             g.constraintCount = 3;
             lr._grid = grid;
 
-            var back = Ui.Button("Back", t, "DONE", new Color(0.2f, 0.75f, 0.35f), onBack, 44);
-            Ui.Place((RectTransform)back.transform, new Vector2(1f, 0f), new Vector2(-60, 40), new Vector2(360, 100), new Vector2(1f, 0f));
+            var back = Ui.Button("Back", t, "DONE", Ui.ButtonGreen, onBack, 46);
+            Ui.Place((RectTransform)back.transform, new Vector2(1f, 0f), new Vector2(-60, 45), new Vector2(380, 105), new Vector2(1f, 0f));
             lr.BuildRig();
             lr.Refresh();
             return lr;
@@ -127,7 +127,7 @@ namespace MFR.Game
             var p = ProfileStore.Current;
             _wallet.text = $"LEVEL {p.Level}   ·   {p.Coins} COINS";
             for (int i = 0; i < Tabs.Length; i++)
-                _tabButtons[i].GetComponent<Image>().color = Tabs[i].slot == _slot ? new Color(0.2f, 0.55f, 1f) : new Color(0.25f, 0.28f, 0.4f);
+                _tabButtons[i].GetComponent<Image>().color = Tabs[i].slot == _slot ? Ui.ChipOn : Ui.ChipOff;
             for (int i = _grid.childCount - 1; i >= 0; i--) Destroy(_grid.GetChild(i).gameObject);
             byte equipped = CosmeticCatalog.Equipped(p.Loadout, _slot);
             foreach (var item in CosmeticCatalog.InSlot(_slot))

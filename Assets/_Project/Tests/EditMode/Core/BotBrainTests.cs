@@ -46,7 +46,7 @@ namespace MFR.Core.Tests
             var h = DifficultyProfile.For(Difficulty.Hard);
             Assert.That((e.ReactionDelay, e.SpeedFactor, e.AimError, e.TackleChancePerSec), Is.EqualTo((0.45f, 0.8f, 2.0f, 0.5f)));
             Assert.That((n.ReactionDelay, n.SpeedFactor, n.AimError, n.TackleChancePerSec), Is.EqualTo((0.25f, 0.92f, 1.0f, 1.2f)));
-            Assert.That((h.ReactionDelay, h.SpeedFactor, h.AimError, h.TackleChancePerSec), Is.EqualTo((0.1f, 1.0f, 0.4f, 2.5f)));
+            Assert.That((h.ReactionDelay, h.SpeedFactor, h.AimError, h.TackleChancePerSec), Is.EqualTo((0.07f, 1.0f, 0.3f, 3.0f)));
         }
 
         [Test]
@@ -116,13 +116,21 @@ namespace MFR.Core.Tests
         [Test]
         public void BotMatch_HasGoals_AndNoStall()
         {
-            var m = new MatchSim(MatchConfig.Default, 77);
-            Run(m, Bots(Difficulty.Normal, Difficulty.Normal, 77), 900f, s => s.Phase == MatchPhase.FullTime);
-            TestContext.WriteLine($"Normal v Normal {m.ScoreBlue}-{m.ScoreRed} shots {m.Stats.Shots[0]}/{m.Stats.Shots[1]} passes {m.Stats.Passes[0]}/{m.Stats.Passes[1]} tackles {m.Stats.Tackles[0]}/{m.Stats.Tackles[1]}");
-            Assert.That(m.Phase, Is.EqualTo(MatchPhase.FullTime));
-            Assert.That(m.ScoreBlue + m.ScoreRed, Is.GreaterThan(0));
-            Assert.That(m.Stats.Passes[0] + m.Stats.Passes[1], Is.GreaterThan(0));
-            Assert.That(m.Stats.Tackles[0] + m.Stats.Tackles[1], Is.GreaterThan(0));
+            // A single match can end 0-0, so judge three.
+            int goals = 0, passes = 0, tackles = 0;
+            for (int seed = 77; seed < 80; seed++)
+            {
+                var m = new MatchSim(MatchConfig.Default, seed);
+                Run(m, Bots(Difficulty.Normal, Difficulty.Normal, seed), 900f, s => s.Phase == MatchPhase.FullTime);
+                TestContext.WriteLine($"Normal v Normal {m.ScoreBlue}-{m.ScoreRed} shots {m.Stats.Shots[0]}/{m.Stats.Shots[1]} passes {m.Stats.Passes[0]}/{m.Stats.Passes[1]} tackles {m.Stats.Tackles[0]}/{m.Stats.Tackles[1]}");
+                Assert.That(m.Phase, Is.EqualTo(MatchPhase.FullTime));
+                goals += m.ScoreBlue + m.ScoreRed;
+                passes += m.Stats.Passes[0] + m.Stats.Passes[1];
+                tackles += m.Stats.Tackles[0] + m.Stats.Tackles[1];
+            }
+            Assert.That(goals, Is.GreaterThan(0));
+            Assert.That(passes, Is.GreaterThan(0));
+            Assert.That(tackles, Is.GreaterThan(0));
         }
 
         [Test]

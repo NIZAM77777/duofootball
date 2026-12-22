@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 
 namespace MFR.Core.Net
@@ -98,8 +98,15 @@ namespace MFR.Core.Net
 
         private readonly IServerLink _link;
         private readonly Random _rng;
-        private readonly InputSlot[] _slots = { new InputSlot(), new InputSlot(), new InputSlot(), new InputSlot() };
-        private readonly PlayerInput[] _inputs = new PlayerInput[4];
+        private readonly InputSlot[] _slots = NewInputSlots();
+        private readonly PlayerInput[] _inputs = new PlayerInput[Squad.MaxPlayers];
+
+        private static InputSlot[] NewInputSlots()
+        {
+            var a = new InputSlot[Squad.OutfieldSlots];
+            for (int i = 0; i < a.Length; i++) a[i] = new InputSlot();
+            return a;
+        }
         private readonly List<SimEvent> _events = new List<SimEvent>();
         private readonly HashSet<int> _connections = new HashSet<int>();
         private BotBrain[] _bots;
@@ -117,7 +124,15 @@ namespace MFR.Core.Net
             link.Received += OnReceived;
         }
 
-        public bool IsBotControlled(int slot) => !Lobby.IsHuman(slot);
+        public bool IsBotControlled(int slot) => Squad.IsKeeperSlot(slot) || !Lobby.IsHuman(slot);
+
+        /// <summary>The match settings every online game uses: goalkeepers on, pitch sized to the format.</summary>
+        public static MatchConfig ConfigFor(int teamSize, float seconds)
+        {
+            var c = MatchConfig.ForFormat(teamSize, keepers: true);
+            c.MatchSeconds = seconds;
+            return c;
+        }
 
         private void Send(int conn, NetMessage m, bool reliable = true) => _link.Send(conn, NetCodec.Encode(m), reliable);
 
@@ -199,19 +214,18 @@ namespace MFR.Core.Net
         /// <summary>Starts the match for everyone in the room. Bots play any empty slot.</summary>
         public void StartMatch()
         {
-            var config = MatchConfig.Default;
-            config.MatchSeconds = MatchSeconds;
+            var config = ConfigFor(Lobby.TeamSize, MatchSeconds);
             _matchSeed = _rng.Next();
-            Sim = new MatchSim(config, _matchSeed, new MatchOptions { ResolveDraws = Lobby.Mode == MatchMode.Ranked, TeamSize = Lobby.TeamSize });
-            _bots = new BotBrain[4];
-            for (int i = 0; i < 4; i++) _bots[i] = new BotBrain(i, DifficultyProfile.For(BotDifficulty), _matchSeed + i * 13);
+            Sim = new MatchSim(config, _matchSeed, new MatchOptions { ResolveDraws = Lobby.Mode == MatchMode.Ranked, TeamSize = Lobby.TeamSize, Keepers = true });
+            _bots = new BotBrain[Squad.MaxPlayers];
+            for (int i = 0; i < _bots.Length; i++) _bots[i] = new BotBrain(i, DifficultyProfile.For(BotDifficulty), _matchSeed + i * 13);
             foreach (var s in _slots) s.Reset();
             HookEvents(Sim);
             _events.Clear();
             _acc = 0f;
             _sinceSnapshot = 0;
             Lobby.InMatch = true;
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < Lobby.Slots.Length; i++)
             {
                 var s = Lobby.Slots[i];
                 if (s.Occupied && s.Connected)
@@ -246,9 +260,9 @@ namespace MFR.Core.Net
             sim.TackleAttempted += id => _events.Add(new SimEvent(SimEventType.TackleAttempt, id));
             sim.BallHitPost += () => _events.Add(new SimEvent(SimEventType.Post, 0));
             sim.BallHitWall += () => _events.Add(new SimEvent(SimEventType.Wall, 0));
-            sim.LinkCharged += (team, level) => _events.Add(new SimEvent(SimEventType.LinkCharge, (int)team, level));
-            sim.LinkAbsorbed += team => _events.Add(new SimEvent(SimEventType.LinkAbsorb, (int)team));
-            sim.DuoStrike += team => _events.Add(new SimEvent(SimEventType.DuoStrike, (int)team));
+            sim.SlideStarted += id => _events.Add(new SimEvent(SimEventType.Slide, id));
+            sim.SkillUsed += (id, move) => _events.Add(new SimEvent(SimEventType.Skill, id, (int)move));
+            sim.Saved += id => _events.Add(new SimEvent(SimEventType.Save, id));
         }
 
         /// <summary>Advances the server by real time: fixed 50 Hz ticks, at most five per call.</summary>
@@ -266,13 +280,13 @@ namespace MFR.Core.Net
 
         private void StepOnce()
         {
-            for (int i = 0; i < 4; i++)
-                _inputs[i] = Lobby.IsHuman(i) ? _slots[i].Consume(Sim.Config.Dt) : (Sim.Players[i].Active ? _bots[i].Think(Sim, Sim.Config.Dt) : default);
+            for (int i = 0; i < _inputs.Length; i++)
+                _inputs[i] = !Squad.IsKeeperSlot(i) && Lobby.IsHuman(i) ? _slots[i].Consume(Sim.Config.Dt) : (Sim.Players[i].Active ? _bots[i].Think(Sim, Sim.Config.Dt) : default);
             Sim.Step(_inputs);
             if (++_sinceSnapshot >= SnapshotEveryTicks)
             {
                 _sinceSnapshot = 0;
-                for (int i = 0; i < 4; i++)
+                for (int i = 0; i < Lobby.Slots.Length; i++)
                 {
                     var s = Lobby.Slots[i];
                     if (s.Occupied && s.Connected) SendSnapshotTo(s.ConnId, i);

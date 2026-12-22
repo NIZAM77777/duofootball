@@ -16,7 +16,7 @@ namespace MFR.Game
         private Vector2 _origin;
         private Vector2 _restPos;
         private Canvas _canvas;
-        private const float RadiusUnits = 13f; // canvas units = mm on the physical-size HUD canvas
+        private const float RadiusUnits = 9f; // canvas units: the controls canvas is 70 units tall
 
         /// <summary>Maps a drag in pixels to a stick value: zero inside the dead zone, rescaled outside, unit-clamped.</summary>
         public static Vector2 Map(Vector2 dragPixels, float radiusPixels, float deadZone = 0.12f)
@@ -42,7 +42,7 @@ namespace MFR.Game
             js._zone = zone;
 
             var b = Ui.Image("Base", zone, new Color(1f, 1f, 1f, 0.18f), Textures.CircleSprite());
-            js._base = Ui.Place(b.rectTransform, new Vector2(0f, 0f), new Vector2(26f, 24f), Vector2.one * RadiusUnits * 2f, new Vector2(0.5f, 0.5f));
+            js._base = Ui.Place(b.rectTransform, new Vector2(0f, 0f), new Vector2(17f, 16f), Vector2.one * RadiusUnits * 2f, new Vector2(0.5f, 0.5f));
             var ring = Ui.Image("Ring", b.transform, new Color(1f, 1f, 1f, 0.45f), Textures.RingSprite());
             Ui.Stretch(ring.rectTransform);
             var k = Ui.Image("Knob", b.transform, new Color(1f, 1f, 1f, 0.75f), Textures.CircleSprite());
@@ -54,8 +54,8 @@ namespace MFR.Game
         private float RadiusPixels()
         {
             if (_canvas == null) _canvas = GetComponentInParent<Canvas>();
-            float scale = _canvas != null ? _canvas.scaleFactor : 1f;
-            return RadiusUnits * scale;
+            // Canvas scale times the BUTTON SIZE setting (the zone sits inside a ScaledFill).
+            return RadiusUnits * Mathf.Abs(_zone.lossyScale.x);
         }
 
         public void OnPointerDown(PointerEventData e)
@@ -75,7 +75,7 @@ namespace MFR.Game
             Vector2 drag = e.position - _origin;
             float r = RadiusPixels();
             Value = Map(drag, r);
-            Vector2 knob = Vector2.ClampMagnitude(drag, r) / Mathf.Max(0.001f, _canvas != null ? _canvas.scaleFactor : 1f);
+            Vector2 knob = Vector2.ClampMagnitude(drag, r) / Mathf.Max(0.001f, Mathf.Abs(_zone.lossyScale.x));
             _knob.anchoredPosition = knob;
         }
 

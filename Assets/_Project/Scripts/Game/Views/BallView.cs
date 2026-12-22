@@ -1,4 +1,4 @@
-﻿using UnityEngine;
+using UnityEngine;
 
 namespace MFR.Game
 {
@@ -10,8 +10,6 @@ namespace MFR.Game
         private TrailRenderer _trail;
         private Vector3 _lastPos;
         private float _radius;
-        private Transform _aura;
-        private Material _auraMat;
 
         public static BallView Create(IMatchView runner, Transform parent)
         {
@@ -26,17 +24,11 @@ namespace MFR.Game
         {
             _runner = runner;
             _radius = runner.Sim.Config.BallRadius;
-            var sphere = Shapes.Primitive(PrimitiveType.Sphere, transform, Vector3.zero, Vector3.one * _radius * 2f,
-                Mat.LitTextured(Textures.Ball(), Color.white, 0.55f), "BallMesh");
+            var skin = Mat.LitTextured(Textures.Ball(), Color.white, 0.55f);
+            ContentPack.Bind(skin, "ball");
+            var sphere = Shapes.Primitive(PrimitiveType.Sphere, transform, Vector3.zero, Vector3.one * _radius * 2f, skin, "BallMesh");
             sphere.GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
             _mesh = sphere.transform;
-
-            // DUO LINK aura: the ball glows in the colour of the pair whose link is charged.
-            _auraMat = new Material(Mat.Particles(true)) { name = "BallAura" };
-            _auraMat.mainTexture = Textures.SoftTexture();
-            var aura = Shapes.Primitive(PrimitiveType.Quad, transform, Vector3.zero, Vector3.one * _radius * 6f, _auraMat, "Aura");
-            aura.GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            _aura = aura.transform;
 
             _trail = gameObject.AddComponent<TrailRenderer>();
             _trail.time = 0.22f;
@@ -55,38 +47,17 @@ namespace MFR.Game
 
         public Vector3 Position => transform.position;
 
-        private void UpdateAura()
-        {
-            var sim = _runner.Sim;
-            int? who = sim.Possession.OwnerId ?? sim.Possession.LastTouchId;
-            int charge = 0;
-            Core.Team team = Core.Team.Blue;
-            if (who is int id) { team = sim.Players[id].Team; charge = sim.Links.Charge(team); }
-            float level = charge / (float)sim.Config.LinkMaxCharge;
-            var cam = Camera.main;
-            if (cam != null) _aura.rotation = cam.transform.rotation;
-            float pulse = 1f + 0.15f * Mathf.Sin(Time.time * (6f + 8f * level));
-            _aura.localScale = Vector3.one * _radius * (3f + 4f * level) * pulse;
-            var c = Color.Lerp(Palette.TeamColor(team), Color.white, 0.25f);
-            c.a = level * 0.9f;
-            _auraMat.SetColor("_BaseColor", c);
-            _aura.gameObject.SetActive(charge > 0);
-            if (charge >= sim.Config.LinkMaxCharge)
-            {
-                var g = new Gradient();
-                g.SetKeys(new[] { new GradientColorKey(Color.white, 0), new GradientColorKey(Palette.TeamColor(team), 1) },
-                    new[] { new GradientAlphaKey(0.9f, 0), new GradientAlphaKey(0f, 1) });
-                _trail.colorGradient = g;
-                _trail.emitting = speed2(sim) > 6f && sim.Possession.OwnerId == null;
-            }
-        }
-
-        private static float speed2(Core.MatchSim sim) => new System.Numerics.Vector2(sim.Ball.Velocity.X, sim.Ball.Velocity.Z).Length();
-
         private void LateUpdate()
         {
             if (_runner == null || _runner.Sim == null) return;
             var pos = _runner.BallPosition;
+            var sim = _runner.Sim;
+            // A goalkeeper holding the ball carries it in their hands, not at their feet.
+            if (sim.Possession.OwnerId is int owner && sim.Players[owner].IsKeeper && Core.PossessionRules.KeeperInBox(sim.Players[owner], sim.Config))
+            {
+                var k = sim.Players[owner];
+                pos = _runner.PlayerPosition(owner) + new Vector3(k.Facing.X, 0f, k.Facing.Y) * 0.32f + Vector3.up * 1.05f;
+            }
             float dt = Mathf.Max(Time.deltaTime, 1e-4f);
             Vector3 delta = pos - _lastPos;
             if (delta.sqrMagnitude > 25f) { _trail.Clear(); delta = Vector3.zero; } // kickoff teleport
@@ -101,7 +72,6 @@ namespace MFR.Game
             var v = _runner.Sim.Ball.Velocity;
             float speed = new System.Numerics.Vector2(v.X, v.Z).Length();
             _trail.emitting = speed > 17f && _runner.Sim.Possession.OwnerId == null;
-            if (_runner.Sim.Config.LinkEnabled) UpdateAura(); else _aura.gameObject.SetActive(false);
             _lastPos = pos;
         }
     }

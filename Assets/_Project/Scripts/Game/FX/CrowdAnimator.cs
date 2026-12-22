@@ -16,6 +16,7 @@ namespace MFR.Game
             public Quaternion Rot;
             public float Phase;
             public float Height;
+            public int Skin;
         }
 
         private static readonly Color[] Shirts =
@@ -28,6 +29,12 @@ namespace MFR.Game
         private Material[] _materials;
         private Mesh _bodyMesh;
         private RenderParams[] _params;
+        // Heads: one more instanced draw per skin tone, so the stands read as people rather than pegs.
+        private readonly int[] _headCount = new int[Palette.Skin.Length];
+        private readonly int[] _headNext = new int[Palette.Skin.Length];
+        private Matrix4x4[][] _heads;
+        private RenderParams[] _headParams;
+        private Mesh _headMesh;
         private float _excitement;
         private float _waveTime = -10f;
         private float _waveDir = 1f;
@@ -46,15 +53,15 @@ namespace MFR.Game
         {
             EnsureGroups();
             int g = Mathf.Abs(seed) % Shirts.Length;
-            _groups[g].Add(new Fan { Pos = pos, Rot = rot, Phase = random01 * Mathf.PI * 2f, Height = 0.85f + random01 * 0.25f });
+            int skin = Mathf.Abs(seed / 7) % Palette.Skin.Length;
+            _groups[g].Add(new Fan { Pos = pos, Rot = rot, Phase = random01 * Mathf.PI * 2f, Height = 0.85f + random01 * 0.25f, Skin = skin });
+            _headCount[skin]++;
             Count++;
         }
 
         public void Finish()
         {
-            var temp = GameObject.CreatePrimitive(PrimitiveType.Capsule);
-            _bodyMesh = temp.GetComponent<MeshFilter>().sharedMesh;
-            DestroyImmediate(temp);
+            _bodyMesh = Shapes.PrimitiveMesh(PrimitiveType.Capsule);
             _matrices = new Matrix4x4[_groups.Length][];
             _materials = new Material[_groups.Length];
             _params = new RenderParams[_groups.Length];
@@ -63,6 +70,14 @@ namespace MFR.Game
                 _matrices[g] = new Matrix4x4[_groups[g].Count];
                 _materials[g] = Mat.Instanced(Shirts[g]);
                 _params[g] = new RenderParams(_materials[g]) { shadowCastingMode = ShadowCastingMode.Off, receiveShadows = true };
+            }
+            _headMesh = Shapes.PrimitiveMesh(PrimitiveType.Sphere);
+            _heads = new Matrix4x4[_headCount.Length][];
+            _headParams = new RenderParams[_headCount.Length];
+            for (int k = 0; k < _headCount.Length; k++)
+            {
+                _heads[k] = new Matrix4x4[_headCount[k]];
+                _headParams[k] = new RenderParams(Mat.Instanced(Palette.Skin[k])) { shadowCastingMode = ShadowCastingMode.Off, receiveShadows = true };
             }
         }
 
@@ -85,6 +100,7 @@ namespace MFR.Game
             float t = Time.time;
             _excitement = Mathf.MoveTowards(_excitement, 0.12f, Time.deltaTime * 0.18f);
             float waveAge = t - _waveTime;
+            for (int k = 0; k < _headNext.Length; k++) _headNext[k] = 0;
             for (int g = 0; g < _groups.Length; g++)
             {
                 var list = _groups[g];
@@ -100,9 +116,12 @@ namespace MFR.Game
                         if (local > 0f && local < 0.6f) bob += Mathf.Sin(local / 0.6f * Mathf.PI) * 0.6f;
                     }
                     mats[i] = Matrix4x4.TRS(f.Pos + Vector3.up * bob, f.Rot, new Vector3(0.42f, f.Height * 0.5f, 0.36f));
+                    _heads[f.Skin][_headNext[f.Skin]++] = Matrix4x4.TRS(f.Pos + Vector3.up * (bob + f.Height * 0.5f + 0.1f), f.Rot, new Vector3(0.3f, 0.32f, 0.3f));
                 }
                 if (mats.Length > 0) Graphics.RenderMeshInstanced(_params[g], _bodyMesh, 0, mats);
             }
+            for (int k = 0; k < _heads.Length; k++)
+                if (_heads[k].Length > 0) Graphics.RenderMeshInstanced(_headParams[k], _headMesh, 0, _heads[k]);
         }
     }
 }

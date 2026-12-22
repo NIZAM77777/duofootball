@@ -37,6 +37,8 @@ namespace MFR.Core
         public bool ShootHeld;
         public bool TacklePressed;
         public bool SwitchPressed;
+        /// <summary>Skill move: rainbow flick (stick forward or none), double touch (sideways), drag-back (back).</summary>
+        public bool SkillPressed;
 
         /// <summary>Extra sideways aim error in metres on the goal line (bots only; humans leave 0).</summary>
         public float AimOffset;

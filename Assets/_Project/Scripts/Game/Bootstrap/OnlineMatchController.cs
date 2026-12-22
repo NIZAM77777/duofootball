@@ -1,4 +1,4 @@
-﻿using System.Collections;
+using System.Collections;
 using MFR.Core;
 using MFR.Core.Net;
 using MFR.Core.Progress;
@@ -43,12 +43,13 @@ namespace MFR.Game
             GameSettings.ApplyGraphics();
             AudioDirector.Ensure().StartMatchAmbience();
 
-            var looks = new Loadout[4];
+            var looks = new Loadout[Squad.MaxPlayers];
             var lobby = _client.LobbyState;
-            for (int i = 0; i < 4; i++)
-                looks[i] = lobby != null && lobby.Slots[i].Occupied ? lobby.Slots[i].Loadout : FootballerView.RandomLoadout(Sim.Seed + i * 7);
+            for (int i = 0; i < looks.Length; i++)
+                looks[i] = lobby != null && i < lobby.Slots.Length && lobby.Slots[i].Occupied ? lobby.Slots[i].Loadout : FootballerView.RandomLoadout(Sim.Seed + i * 7);
             _world = MatchWorld.Build(Sim.Config, this, looks);
             _world.Camera.Target = () => Vector3.Lerp(PlayerPosition(MySlot), BallPosition, 0.5f);
+            _world.Camera.Spread = () => PracticeMatchController.FlatDistance(PlayerPosition(MySlot), BallPosition);
             _world.Camera.Snap();
             _myDisplay = PlayerPosition(MySlot);
 
@@ -82,12 +83,15 @@ namespace MFR.Game
             _session.Ended += OnEnded;
             _session.MatchStarted += OnRestarted;
 
+            CrazyGames.Init();
+            CrazyGames.GameplayStart();
             // Rejoined after the final whistle: show the result now.
             if (Sim.Result != null) OnFullTime(Sim.Result);
         }
 
         private void OnDestroy()
         {
+            CrazyGames.GameplayStop();
             if (Current == this) Current = null;
             if (_client != null)
             {
@@ -155,7 +159,7 @@ namespace MFR.Game
         private void LateUpdate()
         {
             if (_world == null) return;
-            for (int i = 0; i < 4; i++) _world.Footballers[i].Controlled = i == MySlot;
+            for (int i = 0; i < _world.Footballers.Length; i++) _world.Footballers[i].Controlled = i == MySlot;
             _feedback.Ambience();
         }
 
@@ -169,9 +173,9 @@ namespace MFR.Game
                 case SimEventType.TackleAttempt: _feedback.TackleAttempt(e.A); break;
                 case SimEventType.Tackle: _feedback.Tackle(e.A, e.B); break;
                 case SimEventType.Post: _feedback.Post(); break;
-                case SimEventType.LinkCharge: _feedback.LinkCharge((Team)e.A, e.B, Hud); break;
-                case SimEventType.LinkAbsorb: _feedback.LinkAbsorb((Team)e.A); break;
-                case SimEventType.DuoStrike: _feedback.DuoStrike((Team)e.A, Hud); break;
+                case SimEventType.Slide: _feedback.Slide(e.A); break;
+                case SimEventType.Skill: _feedback.Skill(e.A, (PlayerAction)e.B, Hud); break;
+                case SimEventType.Save: _feedback.Save(e.A, Hud); break;
             }
         }
 
@@ -180,7 +184,9 @@ namespace MFR.Game
         private void OnFullTime(MatchResult result)
         {
             AudioDirector.Instance?.PlayFullTime();
+            CrazyGames.GameplayStop();
             Team myTeam = Lobby.TeamOfSlot(MySlot);
+            if (result.Winner == myTeam) CrazyGames.HappyTime();
             MatchReward reward = null;
             if (_recordedMatch != Sim.Seed)
             {
@@ -198,7 +204,8 @@ namespace MFR.Game
         {
             var lobby = _client.LobbyState;
             int n = 0;
-            for (int i = 0; i < 4; i++) if (lobby != null && lobby.Slots[i].Occupied && Lobby.TeamOfSlot(i) == team) n++;
+            if (lobby == null) return 0;
+            for (int i = 0; i < lobby.Slots.Length; i++) if (lobby.Slots[i].Occupied && Lobby.TeamOfSlot(i) == team) n++;
             return n;
         }
 
@@ -207,8 +214,9 @@ namespace MFR.Game
         {
             int[] sum = new int[2], n = new int[2];
             var lobby = _client.LobbyState;
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < Squad.OutfieldSlots; i++)
             {
+                if (Squad.OutfieldIndex(i) >= Sim.TeamSize) continue; // not in this format
                 int t = (int)Lobby.TeamOfSlot(i);
                 sum[t] += lobby != null && lobby.Slots[i].Occupied ? lobby.Slots[i].Rating : Rating.Start;
                 n[t]++;

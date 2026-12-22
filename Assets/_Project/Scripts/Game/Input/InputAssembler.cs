@@ -15,7 +15,7 @@ namespace MFR.Game
 
         private bool _shootDown;
         private bool _shootTapLatched;
-        private bool _pass, _tackle, _switch;
+        private bool _pass, _tackle, _switch, _skill;
 
         public void SetShootDown(bool down)
         {
@@ -26,6 +26,7 @@ namespace MFR.Game
         public void PressPass() => _pass = true;
         public void PressTackle() => _tackle = true;
         public void PressSwitch() => _switch = true;
+        public void PressSkill() => _skill = true;
 
         public bool ShootDown => _shootDown;
 
@@ -39,8 +40,9 @@ namespace MFR.Game
                 ShootHeld = _shootDown || _shootTapLatched,
                 TacklePressed = _tackle,
                 SwitchPressed = _switch,
+                SkillPressed = _skill,
             };
-            _pass = _tackle = _switch = false;
+            _pass = _tackle = _switch = _skill = false;
             _shootTapLatched = false;
             return input;
         }
@@ -49,7 +51,7 @@ namespace MFR.Game
         {
             Stick = Vector2.zero;
             SprintHeld = false;
-            _shootDown = _shootTapLatched = _pass = _tackle = _switch = false;
+            _shootDown = _shootTapLatched = _pass = _tackle = _switch = _skill = false;
         }
     }
 }

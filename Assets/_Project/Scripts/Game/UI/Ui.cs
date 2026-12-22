@@ -9,15 +9,46 @@ namespace MFR.Game
     /// <summary>Builds uGUI hierarchies in code with the game's look.</summary>
     public static class Ui
     {
-        private static Font _font;
+        private static Font _font, _display;
+        private static bool _ownFonts;
+        /// <summary>Bold text this big or bigger is set in the display face (titles, scores, call-outs).</summary>
+        private const int DisplaySize = 56;
+        public static readonly Vector2 Reference = new Vector2(1920f, 1080f);
 
+        public static readonly Color ButtonGreen = new Color(0.18f, 0.74f, 0.33f);
+        public static readonly Color ButtonBlue = new Color(0.18f, 0.5f, 0.96f);
+        public static readonly Color ButtonGrey = new Color(0.3f, 0.34f, 0.48f);
+        public static readonly Color ButtonRed = new Color(0.88f, 0.3f, 0.3f);
+        public static readonly Color ChipOn = new Color(0.18f, 0.55f, 1f);
+        public static readonly Color ChipOff = new Color(0.2f, 0.24f, 0.36f);
+
+        /// <summary>The text face for labels, buttons and body copy: a condensed sports sans.</summary>
         public static Font Font
         {
             get
             {
-                if (_font == null) _font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+                if (_font == null) LoadFonts();
                 return _font;
             }
+        }
+
+        /// <summary>The heavy headline face for titles, the score and call-outs.</summary>
+        public static Font Display
+        {
+            get
+            {
+                if (_display == null) LoadFonts();
+                return _display;
+            }
+        }
+
+        private static void LoadFonts()
+        {
+            _font = Resources.Load<Font>("Fonts/Oswald-Bold");
+            _display = Resources.Load<Font>("Fonts/Anton");
+            _ownFonts = _font != null;
+            if (_font == null) _font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            if (_display == null) _display = _font;
         }
 
         public static void EnsureEventSystem()
@@ -38,16 +69,21 @@ namespace MFR.Game
             var scaler = go.AddComponent<CanvasScaler>();
             if (physicalSize)
             {
-                scaler.uiScaleMode = CanvasScaler.ScaleMode.ConstantPhysicalSize;
-                scaler.physicalUnit = CanvasScaler.Unit.Millimeters;
-                scaler.fallbackScreenDPI = 160f;
-                scaler.defaultSpriteDPI = 160f;
+                // Touch controls are sized from the screen height (70 units tall, so 1 unit is about 1 mm on a
+                // phone held sideways). Many phones and all browsers report a wrong DPI, which made
+                // millimetre-sized buttons far too big on some devices; a share of the screen is the same everywhere.
+                scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+                scaler.referenceResolution = new Vector2(150f, 70f);
+                scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
+                scaler.matchWidthOrHeight = 1f;
             }
             else
             {
                 scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-                scaler.referenceResolution = new Vector2(1920f, 1080f);
-                scaler.matchWidthOrHeight = 1f;
+                // Expand: the 1920x1080 design box always fits inside the screen, whatever its shape
+                // (16:9, 4:3, ultrawide, a browser iframe), so nothing is ever cut off or overlaps.
+                scaler.referenceResolution = Reference;
+                scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
             }
             go.AddComponent<GraphicRaycaster>();
             return canvas;
@@ -99,15 +135,71 @@ namespace MFR.Game
             return img;
         }
 
-        public static Image Panel(string name, Transform parent, Color color) =>
-            Image(name, parent, color, Textures.RoundedSprite(), true);
+        /// <summary>A framed card: rounded, a faint light rim and a soft drop shadow.</summary>
+        public static Image Panel(string name, Transform parent, Color color)
+        {
+            var img = Image(name, parent, color, Textures.RoundedSprite(), true);
+            var rim = img.gameObject.AddComponent<Outline>();
+            rim.effectColor = new Color(1f, 1f, 1f, 0.07f);
+            rim.effectDistance = new Vector2(3f, -3f);
+            var drop = img.gameObject.AddComponent<Shadow>();
+            drop.effectColor = new Color(0f, 0f, 0f, 0.35f);
+            drop.effectDistance = new Vector2(0f, -12f);
+            return img;
+        }
+
+        /// <summary>A centred card of a fixed design size with a title bar; returns the card.</summary>
+        public static Image Card(string name, Transform parent, string title, Vector2 size, float y = 0f)
+        {
+            var panel = Panel(name, parent, Palette.Panel);
+            Place(panel.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0f, y), size);
+            var bar = Image("TitleBar", panel.transform, new Color(1f, 1f, 1f, 0.06f), Textures.RoundedSprite());
+            bar.rectTransform.anchorMin = new Vector2(0f, 1f);
+            bar.rectTransform.anchorMax = new Vector2(1f, 1f);
+            bar.rectTransform.pivot = new Vector2(0.5f, 1f);
+            bar.rectTransform.offsetMin = new Vector2(12f, -TitleBarHeight);
+            bar.rectTransform.offsetMax = new Vector2(-12f, -12f);
+            var t = Text("Title", bar.transform, title, 64, Color.white);
+            Stretch(t.rectTransform);
+            return panel;
+        }
+
+        public const float TitleBarHeight = 130f;
+
+        /// <summary>A labelled row: name on the left, a horizontal group of controls on the right.</summary>
+        public static RectTransform LabeledRow(Transform parent, string label, float height, float labelWidth = 330f)
+        {
+            var row = Rect(label + "Row", parent);
+            var h = row.gameObject.AddComponent<HorizontalLayoutGroup>();
+            h.spacing = 18f;
+            h.childAlignment = TextAnchor.MiddleLeft;
+            h.childControlWidth = h.childControlHeight = true;
+            h.childForceExpandWidth = false;
+            h.childForceExpandHeight = true;
+            Size(row, height);
+            var l = Text("Label", row, label, 38, Palette.Gold, TextAnchor.MiddleLeft);
+            var le = l.gameObject.AddComponent<LayoutElement>();
+            le.preferredWidth = le.minWidth = labelWidth;
+            var controls = Rect("Controls", row);
+            var cle = controls.gameObject.AddComponent<LayoutElement>();
+            cle.flexibleWidth = 1f;
+            HStack(controls, 18f);
+            return controls;
+        }
 
         public static Text Text(string name, Transform parent, string text, int size, Color color,
             TextAnchor align = TextAnchor.MiddleCenter, FontStyle style = FontStyle.Bold, bool outline = true)
         {
             var rt = Rect(name, parent);
             var t = rt.gameObject.AddComponent<Text>();
-            t.font = Font;
+            t.font = size >= DisplaySize && style == FontStyle.Bold ? Display : Font;
+            if (_ownFonts)
+            {
+                // Both faces are already heavy, so asking for bold again would only smear them; and their tall
+                // line box is tightened so wrapped text keeps the rhythm the layouts were drawn for.
+                style = style == FontStyle.Bold ? FontStyle.Normal : style == FontStyle.BoldAndItalic ? FontStyle.Italic : style;
+                t.lineSpacing = 0.82f;
+            }
             t.text = text;
             t.fontSize = size;
             t.color = color;
@@ -127,15 +219,32 @@ namespace MFR.Game
 
         public static Button Button(string name, Transform parent, string label, Color color, Action onClick, int fontSize = 44)
         {
-            var img = Image(name, parent, color, Textures.RoundedSprite(), true);
+            var img = Image(name, parent, color, Textures.GlossySprite(), true);
+            // A darker lip under the face makes it read as a pressable, chunky button.
+            var lip = img.gameObject.AddComponent<Shadow>();
+            lip.effectColor = new Color(0f, 0f, 0f, 0.38f);
+            lip.effectDistance = new Vector2(0f, -7f);
             var btn = img.gameObject.AddComponent<Button>();
             var colors = btn.colors;
-            colors.highlightedColor = new Color(1.08f, 1.08f, 1.08f);
-            colors.pressedColor = new Color(0.8f, 0.8f, 0.8f);
-            colors.fadeDuration = 0.05f;
+            colors.highlightedColor = new Color(1.1f, 1.1f, 1.1f);
+            colors.selectedColor = Color.white;
+            colors.pressedColor = new Color(0.82f, 0.82f, 0.82f);
+            colors.disabledColor = new Color(0.6f, 0.6f, 0.6f, 0.6f);
+            colors.fadeDuration = 0.06f;
             btn.colors = colors;
-            var t = Text("Label", img.transform, label, fontSize, Color.white);
-            Stretch(t.rectTransform);
+            var nav = btn.navigation;
+            nav.mode = Navigation.Mode.None; // no sticky "selected" tint after a mouse click
+            btn.navigation = nav;
+            var t = Text("Label", img.transform, label, fontSize, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold, false);
+            Stretch(t.rectTransform, 10f);
+            t.horizontalOverflow = HorizontalWrapMode.Wrap;
+            t.resizeTextForBestFit = true;
+            t.resizeTextMaxSize = fontSize;
+            t.resizeTextMinSize = Mathf.Max(14, fontSize / 2);
+            t.verticalOverflow = VerticalWrapMode.Truncate;
+            var ts = t.gameObject.AddComponent<Shadow>();
+            ts.effectColor = new Color(0f, 0f, 0f, 0.4f);
+            ts.effectDistance = new Vector2(0f, -3f);
             btn.onClick.AddListener(() =>
             {
                 AudioDirector.Instance?.PlayClick();
@@ -194,6 +303,7 @@ namespace MFR.Game
         {
             var le = c.gameObject.GetComponent<LayoutElement>() ?? c.gameObject.AddComponent<LayoutElement>();
             le.minHeight = le.preferredHeight = minHeight;
+            le.flexibleHeight = 0f; // a fixed-height row never soaks up spare space in a vertical stack
             if (prefWidth > 0) le.preferredWidth = prefWidth;
             return le;
         }

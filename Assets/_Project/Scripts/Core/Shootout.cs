@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 
 namespace MFR.Core
 {
@@ -9,8 +9,10 @@ namespace MFR.Core
     {
         /// <summary>Ranked: a draw goes to golden-goal extra time, then a penalty shootout.</summary>
         public bool ResolveDraws;
-        /// <summary>Footballers per side: 2 (2v2, default) or 1 (1v1).</summary>
+        /// <summary>Outfield footballers per side: 1-4 (2 = 2v2, the default).</summary>
         public int TeamSize = 2;
+        /// <summary>Each side also fields a goalkeeper (slots 8 and 9). On in every real game.</summary>
+        public bool Keepers;
     }
 
     /// <summary>
@@ -44,7 +46,15 @@ namespace MFR.Core
             return null;
         }
 
-        /// <summary>Which footballer of a team takes (or saves) the n-th kick: they alternate.</summary>
-        public static int PlayerFor(Team team, int nth) => (team == Team.Blue ? 0 : 2) + (nth % 2);
+        /// <summary>Which footballer of a 2v2 team takes (or saves) the n-th kick: they alternate.</summary>
+        public static int PlayerFor(Team team, int nth) => KickerFor(team, nth, 2);
+
+        /// <summary>The n-th kick is taken by each outfielder in turn.</summary>
+        public static int KickerFor(Team team, int nth, int teamSize) =>
+            Squad.OutfieldId(team, nth % Squad.ClampTeamSize(teamSize));
+
+        /// <summary>The goalkeeper faces every kick; without keepers the outfielders take turns in goal.</summary>
+        public static int KeeperFor(Team team, int nth, int teamSize, bool keepers) =>
+            keepers ? Squad.KeeperId(team) : KickerFor(team, nth, teamSize);
     }
 }

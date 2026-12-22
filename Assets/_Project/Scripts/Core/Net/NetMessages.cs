@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 
 namespace MFR.Core.Net
 {
@@ -64,7 +64,15 @@ namespace MFR.Core.Net
         public sbyte YourSlot = -1;
         public bool InMatch;
         public byte TeamSize = 2;
-        public readonly LobbySlot[] Slots = { new LobbySlot(), new LobbySlot(), new LobbySlot(), new LobbySlot() };
+        /// <summary>One per outfield slot (see Squad: 0,1,4,5 Blue; 2,3,6,7 Red). Keepers are always bots.</summary>
+        public readonly LobbySlot[] Slots = NewSlots();
+
+        private static LobbySlot[] NewSlots()
+        {
+            var a = new LobbySlot[Squad.OutfieldSlots];
+            for (int i = 0; i < a.Length; i++) a[i] = new LobbySlot();
+            return a;
+        }
     }
 
     public sealed class TeamPickMessage : NetMessage
@@ -105,7 +113,7 @@ namespace MFR.Core.Net
         public readonly List<SeqInput> Inputs = new List<SeqInput>(4);
     }
 
-    public enum SimEventType : byte { Kick, Tackle, TackleAttempt, Goal, Post, Wall, Phase, FullTime, LinkCharge, LinkAbsorb, DuoStrike }
+    public enum SimEventType : byte { Kick, Tackle, TackleAttempt, Goal, Post, Wall, Phase, FullTime, Slide, Skill, Save }
 
     /// <summary>A sim event replayed on clients for sound and effects.</summary>
     public struct SimEvent
@@ -120,6 +128,11 @@ namespace MFR.Core.Net
         public System.Numerics.Vector2 Pos, Vel, Facing;
         public float Stamina, StunTimer, TackleCooldown, KickLockout, ShootCharge;
         public bool Sprinting, Exhausted;
+        /// <summary>On the pitch in this match (benched slots carry no state).</summary>
+        public bool Active;
+        public PlayerAction Action;
+        public float ActionTimer, SkillCooldown, EvadeTimer, HoldTime, TouchPhase;
+        public System.Numerics.Vector2 ActionDir;
     }
 
     /// <summary>Everything a client needs to draw the match at one server tick.</summary>
@@ -133,16 +146,24 @@ namespace MFR.Core.Net
         public Team KickoffTeam;
         public int KickoffCount;
         public sbyte Owner = -1, LastTouch = -1, LastScorer = -1, LastGoalTeam = -1;
+        public sbyte PassTarget = -1;
+        public float PassTimer;
         public System.Numerics.Vector3 BallPos, BallVel;
         public byte Extra; // 0 normal, 1 extra time, 2 shootout
         public byte SoGoalsBlue, SoGoalsRed, SoKicksBlue, SoKicksRed, SoKickingTeam, SoStage, SoKicker, SoKeeper;
         public sbyte SoDive;
         public bool SoLastScored;
         public float SoTimer;
-        public byte LinkBlue, LinkRed;
         public float BallSpin;
-        public readonly PlayerState[] Players = { new PlayerState(), new PlayerState(), new PlayerState(), new PlayerState() };
-        public readonly short[] Shots = new short[2], Passes = new short[2], Tackles = new short[2], DuoStrikes = new short[2];
+        public readonly PlayerState[] Players = NewPlayers();
+
+        private static PlayerState[] NewPlayers()
+        {
+            var a = new PlayerState[Squad.MaxPlayers];
+            for (int i = 0; i < a.Length; i++) a[i] = new PlayerState();
+            return a;
+        }
+        public readonly short[] Shots = new short[2], Passes = new short[2], Tackles = new short[2], Saves = new short[2], Skills = new short[2];
         public readonly List<SimEvent> Events = new List<SimEvent>();
     }
 
@@ -165,7 +186,7 @@ namespace MFR.Core.Net
         public string Reason = "";
     }
 
-    /// <summary>Host → server (own player only): switch the room between 1v1 and 2v2.</summary>
+    /// <summary>Host → server (own player only): set the room format (1v1 up to 4v4).</summary>
     public sealed class SetTeamSizeMessage : NetMessage
     {
         public override MessageType Type => MessageType.SetTeamSize;

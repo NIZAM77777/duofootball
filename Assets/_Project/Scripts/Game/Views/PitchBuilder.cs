@@ -29,9 +29,16 @@ namespace MFR.Game
             float hl = c.PitchLength * 0.5f, hw = c.PitchWidth * 0.5f;
 
             // Surroundings and grass.
-            var apron = Shapes.MeshObject("Apron", t, Shapes.FlatQuad(c.PitchLength + 30f, c.PitchWidth + 26f), Mat.Lit(new Color(0.22f, 0.45f, 0.24f), 0.05f));
+            float apronX = c.PitchLength + 30f, apronZ = c.PitchWidth + 26f;
+            var apronMat = Mat.LitTextured(Texture2D.whiteTexture, new Color(0.17f, 0.39f, 0.16f), 0.05f);
+            ContentPack.Bind(apronMat, "apron", Color.white);
+            var apron = Shapes.MeshObject("Apron", t, Shapes.FlatQuad(apronX, apronZ, apronX / 9f, apronZ / 9f), apronMat);
             apron.transform.localPosition = new Vector3(0f, -0.02f, 0f);
-            var grass = Shapes.MeshObject("Grass", t, Shapes.FlatQuad(c.PitchLength + 1f, c.PitchWidth + 1f), Mat.LitTextured(Textures.Grass(), Color.white, 0.08f));
+            apron.GetComponent<MeshRenderer>().receiveShadows = true;
+            // The built-in turf shows at once; the detailed one from the content pack replaces it when it lands.
+            var turf = Mat.LitTextured(Textures.Grass(), Color.white, 0.08f);
+            ContentPack.Bind(turf, "pitch");
+            var grass = Shapes.MeshObject("Grass", t, Shapes.FlatQuad(c.PitchLength + 1f, c.PitchWidth + 1f), turf);
             grass.GetComponent<MeshRenderer>().receiveShadows = true;
 
             // Markings.

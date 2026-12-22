@@ -61,8 +61,10 @@ namespace MFR.Core.Tests
             float sNear = FlatSpeed(Actions.PassVelocity(passer, near, C));
             float sMid = FlatSpeed(Actions.PassVelocity(passer, mid, C));
             float sFar = FlatSpeed(Actions.PassVelocity(passer, far, C));
-            Assert.That(sNear, Is.EqualTo(C.PassSpeedMin).Within(1e-3f));
-            Assert.That(sFar, Is.EqualTo(C.PassSpeedMax).Within(1e-3f));
+            // Weighted: the ball arrives at about PassArriveSpeedMin over 4 m after rolling, and long passes are firmer.
+            float arriveNear = (float)System.Math.Sqrt(sNear * sNear - 2f * C.BallRollDecel * 4f);
+            Assert.That(arriveNear, Is.EqualTo(C.PassArriveSpeedMin).Within(0.05f));
+            Assert.That(sFar, Is.LessThanOrEqualTo(C.PassSpeedMax + 1e-3f));
             Assert.That(sMid, Is.GreaterThan(sNear).And.LessThan(sFar));
         }
 

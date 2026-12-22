@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Numerics;
 
@@ -25,11 +25,75 @@ namespace MFR.Core
             return best?.Id;
         }
 
+        /// <summary>
+        /// The teammate to pass to with a stick direction: the one best lined up with the stick (nearer is better
+        /// on a tie); with no stick, the closest outfield teammate. Goalkeepers only receive a pass aimed at them.
+        /// </summary>
+        public static int? PickPassTarget(PlayerSim passer, IReadOnlyList<PlayerSim> players, Vector2 stick)
+        {
+            bool aimed = stick.LengthSquared() > 0.09f;
+            var aim = aimed ? Vector2.Normalize(stick) : Vector2.Zero;
+            PlayerSim best = null;
+            float bestScore = float.MinValue;
+            for (int pass = 0; pass < 2 && best == null; pass++)
+            {
+                for (int i = 0; i < players.Count; i++)
+                {
+                    var p = players[i];
+                    if (p.Id == passer.Id || p.Team != passer.Team) continue;
+                    var d = p.Pos - passer.Pos;
+                    float dist = d.Length();
+                    float score;
+                    if (aimed && pass == 0)
+                    {
+                        float dot = dist > 1e-4f ? Vector2.Dot(d / dist, aim) : 0f;
+                        if (dot < 0.35f) continue;
+                        score = dot * 3f - dist * 0.04f;
+                    }
+                    else
+                    {
+                        if (p.IsKeeper && pass == 0) continue;
+                        score = -dist;
+                    }
+                    if (score > bestScore) { bestScore = score; best = p; }
+                }
+                if (best == null && !aimed && pass == 0) continue;
+            }
+            return best?.Id;
+        }
+
+        /// <summary>
+        /// Where the receiver of a pass should run to meet it: the nearest point of the ball's remaining path that
+        /// they can reach, a touch ahead of the ball. A ball in the air is met where it comes down.
+        /// </summary>
+        public static Vector2 ReceivePoint(BallSim ball, PlayerSim receiver, MatchConfig c)
+        {
+            var pos = new Vector2(ball.Position.X, ball.Position.Z);
+            var vel = new Vector2(ball.Velocity.X, ball.Velocity.Z);
+            float speed = vel.Length();
+            if (speed < 0.5f) return pos;
+            var dir = vel / speed;
+            float air = 0f;
+            if (ball.Position.Y > c.BallRadius + 0.05f || ball.Velocity.Y > 0f)
+            {
+                // Time until it lands: y + vy·t − g·t²/2 = r.
+                float vy = ball.Velocity.Y, h = Math.Max(0f, ball.Position.Y - c.BallRadius);
+                air = (vy + (float)Math.Sqrt(vy * vy + 2f * c.Gravity * h)) / c.Gravity;
+            }
+            float roll = speed * speed / (2f * c.BallRollDecel);
+            float min = speed * air, max = min + roll;
+            float along = Vector2.Dot(receiver.Pos - pos, dir);
+            // Meet it slightly further down the line: the ball is still coming while the receiver moves.
+            float lead = Math.Min(2.5f, VecUtil.DistanceToSegment(receiver.Pos, pos, pos + dir * max) * 0.8f);
+            along = VecUtil.Clamp(along + lead, min, max);
+            return pos + dir * along;
+        }
+
         public static Vector3 PassVelocity(PlayerSim passer, PlayerSim target, MatchConfig c) =>
             PassVelocity(passer, target, null, c);
 
         /// <summary>
-        /// A pass that leads a moving teammate. Speed scales with distance (Min→Max over 5→25 m); the travel time
+        /// A pass that leads a moving teammate. Speed is weighted to arrive at 6→10 m/s over 5→25 m; the travel time
         /// accounts for rolling deceleration. Lobbed (vy = PassLobSpeedY) when an opponent stands in the lane.
         /// </summary>
         public static Vector3 PassVelocity(PlayerSim passer, PlayerSim target, IReadOnlyList<PlayerSim> players, MatchConfig c)
@@ -70,8 +134,17 @@ namespace MFR.Core
             return new Vector3(dir.X * speed, vy, dir.Y * speed);
         }
 
-        private static float PassSpeedFor(float distance, MatchConfig c) =>
-            VecUtil.Lerp(c.PassSpeedMin, c.PassSpeedMax, (distance - c.PassNearDistance) / (c.PassFarDistance - c.PassNearDistance));
+        /// <summary>
+        /// A weighted pass: the kick speed that makes the ball arrive at a comfortable, distance-dependent pace after
+        /// rolling (v0² = va² + 2·a·d), so a 5 m pass is soft and a 25 m pass is firm but controllable.
+        /// </summary>
+        private static float PassSpeedFor(float distance, MatchConfig c)
+        {
+            float k = VecUtil.Clamp01((distance - c.PassNearDistance) / (c.PassFarDistance - c.PassNearDistance));
+            float arrive = VecUtil.Lerp(c.PassArriveSpeedMin, c.PassArriveSpeedMax, k);
+            float v = (float)Math.Sqrt(arrive * arrive + 2f * c.BallRollDecel * Math.Max(0f, distance));
+            return VecUtil.Clamp(v, c.PassSpeedMin, c.PassSpeedMax);
+        }
 
         /// <summary>Time for a ball rolling at <paramref name="v"/> with deceleration <paramref name="a"/> to cover d.</summary>
         private static float TravelTime(float d, float v, float a)

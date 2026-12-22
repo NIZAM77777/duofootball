@@ -1,4 +1,4 @@
-﻿using MFR.Core;
+using MFR.Core;
 using UnityEngine;
 
 namespace MFR.Game
@@ -15,7 +15,7 @@ namespace MFR.Game
         public static readonly Color Line = new Color(0.97f, 0.97f, 0.95f);
         public static readonly Color Gold = new Color(1f, 0.82f, 0.2f);
         public static readonly Color Ink = new Color(0.08f, 0.1f, 0.18f);
-        public static readonly Color Panel = new Color(0.07f, 0.1f, 0.2f, 0.88f);
+        public static readonly Color Panel = new Color(0.07f, 0.1f, 0.2f, 0.93f);
         public static readonly Color Concrete = new Color(0.55f, 0.57f, 0.62f);
         public static readonly Color SkyTop = new Color(0.16f, 0.27f, 0.55f);
 
@@ -47,6 +47,9 @@ namespace MFR.Game
         };
 
         public static Color TeamColor(Team t) => t == Team.Blue ? Blue : Red;
+        /// <summary>Goalkeepers wear a kit that stands out from both teams.</summary>
+        public static Color KeeperKit(Team t) => t == Team.Blue ? new Color(0.45f, 0.88f, 0.22f) : new Color(1f, 0.72f, 0.12f);
+        public static Color KeeperKitDark(Team t) => t == Team.Blue ? new Color(0.2f, 0.45f, 0.1f) : new Color(0.62f, 0.38f, 0.05f);
         public static Color TeamDark(Team t) => t == Team.Blue ? BlueDark : RedDark;
         public static string TeamName(Team t) => t == Team.Blue ? "BLUE" : "RED";
     }

@@ -42,5 +42,8 @@ results*.xml
 # Agent scratch
 /.superpowers/
 
+# Content pack: rebuilt for each platform by ContentBuilder
+/Assets/StreamingAssets/grcontent*
+
 # Android/IL2CPP build temp
 /.utmp/

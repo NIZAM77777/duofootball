@@ -1,4 +1,4 @@
-﻿using MFR.Core;
+using MFR.Core;
 using MFR.Core.Net;
 using UnityEngine;
 
@@ -60,8 +60,9 @@ namespace MFR.Game
             Team = team;
             Loadout = l = Core.Progress.CosmeticCatalog.Sanitize(l);
             _celebrateSeed = index * 1.37f + l.HairStyle;
-            Color kit = Palette.TeamColor(team);
-            Color kitDark = Palette.TeamDark(team);
+            bool keeper = Squad.IsKeeperSlot(index);
+            Color kit = keeper ? Palette.KeeperKit(team) : Palette.TeamColor(team);
+            Color kitDark = keeper ? Palette.KeeperKitDark(team) : Palette.TeamDark(team);
             Color skin = Palette.Skin[l.Skin % Palette.Skin.Length];
             Color hair = Palette.HairColors[l.HairColor % Palette.HairColors.Length];
             var mKit = Mat.Lit(kit, 0.35f);
@@ -96,8 +97,16 @@ namespace MFR.Game
             KitPattern(l.KitPattern, mKitDark, kit);
             Shapes.Box(_torso, new Vector3(0, 0.4f, -0.175f), new Vector3(0.18f, 0.2f, 0.02f), Mat.Lit(Color.white, 0.2f), "Number");
 
-            _armL = Limb(_hips, new Vector3(-0.25f, 0.55f, 0), 0.62f, 0.1f, mKit, mSkin, mSkin, false, out _elbowL);
-            _armR = Limb(_hips, new Vector3(0.25f, 0.55f, 0), 0.62f, 0.1f, mKit, mSkin, mSkin, false, out _elbowR);
+            // Keepers: long sleeves and big white gloves.
+            var mLowerArm = keeper ? mKit : mSkin;
+            var mHand = keeper ? Mat.Lit(new Color(0.96f, 0.96f, 0.92f), 0.3f) : mSkin;
+            _armL = Limb(_hips, new Vector3(-0.25f, 0.55f, 0), 0.62f, 0.1f, mKit, mLowerArm, mHand, false, out _elbowL);
+            _armR = Limb(_hips, new Vector3(0.25f, 0.55f, 0), 0.62f, 0.1f, mKit, mLowerArm, mHand, false, out _elbowR);
+            if (keeper)
+            {
+                _elbowL.Find("Hand").localScale = Vector3.one * 0.13f;
+                _elbowR.Find("Hand").localScale = Vector3.one * 0.13f;
+            }
             Shapes.Primitive(PrimitiveType.Cylinder, _hips, new Vector3(0, 0.66f, 0), new Vector3(0.1f, 0.05f, 0.1f), mSkin, "Neck");
 
             _head = new GameObject("Head").transform;
@@ -316,6 +325,67 @@ namespace MFR.Game
             {
                 bodyRoll = Mathf.Sin(Time.time * 30f) * 8f;
                 bodyPitch = -10f;
+            }
+
+            switch (p.Action)
+            {
+                case PlayerAction.Slide:
+                {
+                    // Down on one hip, leading leg straight out at the ball, the other tucked under.
+                    float k = 1f - Mathf.Clamp01(p.ActionTimer / sim.Config.SlideSeconds);
+                    float down = Mathf.Clamp01(k * 6f);
+                    bodyY = -0.6f * down;
+                    bodyPitch = -58f * down;
+                    bodyRoll = 12f * down;
+                    legR = -88f * down; kneeR = 4f;
+                    legL = -20f * down; kneeL = 95f * down;
+                    armL = 35f; armR = -50f; armSpread = 35f;
+                    break;
+                }
+                case PlayerAction.Rainbow:
+                {
+                    // Heel flick: the back leg whips up behind and lifts the ball over the head.
+                    float k = 1f - Mathf.Clamp01(p.ActionTimer / 0.45f);
+                    float s = Mathf.Sin(Mathf.Clamp01(k * 1.6f) * Mathf.PI);
+                    legR = 75f * s; kneeR = 120f * s + 6f;
+                    bodyPitch = 12f * s; armSpread = 28f;
+                    break;
+                }
+                case PlayerAction.DoubleTouch:
+                {
+                    // Quick shift of weight across the ball.
+                    float side = Mathf.Sign(p.Facing.X * p.ActionDir.Y - p.Facing.Y * p.ActionDir.X);
+                    bodyRoll = -side * 16f;
+                    float q = Mathf.Sin((1f - p.ActionTimer / Mathf.Max(0.01f, sim.Config.DoubleTouchSeconds)) * Mathf.PI * 2f);
+                    legL = 25f * q; legR = -25f * q; armSpread = 30f;
+                    break;
+                }
+                case PlayerAction.DragBack:
+                    // Sole on the ball, rolling it back.
+                    legR = -28f; kneeR = 12f; bodyPitch = -10f; armSpread = 22f;
+                    break;
+            }
+
+            if (p.IsKeeper && sim.Phase == MatchPhase.Playing && p.Action == PlayerAction.None && !p.IsStunned)
+            {
+                float lateral = p.Vel.Y;
+                if (sim.Possession.OwnerId == Index)
+                {
+                    armL = armR = -78f; armSpread = 10f; elbow = -35f; // ball held to the chest
+                }
+                else if (Mathf.Abs(lateral) > 4.6f)
+                {
+                    // Diving across goal.
+                    bodyRoll = -Mathf.Sign(lateral) * 48f * Mathf.Sign(-facing.x == 0f ? 1f : -facing.x);
+                    bodyY = -0.22f;
+                    armL = armR = -160f; armSpread = 20f;
+                }
+                else if (speed < 2.5f)
+                {
+                    // Ready stance: knees bent, gloves out.
+                    bodyY -= 0.08f; bodyPitch = 12f; kneeL = kneeR = 30f;
+                    armL = armR = -30f; armSpread = 30f; elbow = -40f;
+                }
             }
 
             // Penalty keeper: a dive to the chosen side once the ball is struck.

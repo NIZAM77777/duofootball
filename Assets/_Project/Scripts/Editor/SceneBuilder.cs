@@ -125,6 +125,13 @@ namespace MFR.Editor
             {
                 var data = AssetDatabase.LoadAssetAtPath<UniversalRendererData>(AssetDatabase.GUIDToAssetPath(guid));
                 if (data == null) continue;
+                // The game uses no post-processing: without this the film-grain and SMAA textures (2.8 MB that
+                // doesn't compress) and the post shaders ship in every build.
+                if (data.postProcessData != null)
+                {
+                    data.postProcessData = null;
+                    EditorUtility.SetDirty(data);
+                }
                 foreach (var f in data.rendererFeatures)
                 {
                     if (f != null && f.GetType().Name.Contains("AmbientOcclusion") && f.isActive)

@@ -171,6 +171,7 @@ namespace MFR.Core.Tests
             r.Run(3.5f);
             var sim = r.Server.Sim;
             sim.Possession.Reset();
+            sim.Players[Squad.RedKeeper].Pos = new Vector2(sim.Geometry.HalfLength - 4f, -6f); // keeper caught off guard
             sim.Ball.Place(new Vector3(18f, 0.22f, 0f));
             sim.Ball.Kick(new Vector3(20f, 0f, 0f));
             r.Run(1f);

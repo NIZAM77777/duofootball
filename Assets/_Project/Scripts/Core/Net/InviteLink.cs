@@ -3,12 +3,12 @@ using System.Text.RegularExpressions;
 namespace MFR.Core.Net
 {
     /// <summary>
-    /// Invite links: "minifootballrivals://join/K7PQ2M". Tapping one opens the game straight into the room; pasting
+    /// Invite links: "goalrusharena://join/K7PQ2M". Tapping one opens the game straight into the room; pasting
     /// one (or any message containing one, or a bare code) into the game joins too.
     /// </summary>
     public static class InviteLink
     {
-        public const string Scheme = "minifootballrivals";
+        public const string Scheme = "goalrusharena";
         public const string Host = "join";
 
         private static readonly Regex LinkPattern = new Regex(Scheme + @"://" + Host + @"/([A-Za-z0-9\-]{6,8})", RegexOptions.IgnoreCase);
@@ -31,6 +31,6 @@ namespace MFR.Core.Net
 
         /// <summary>The message shared to chat apps.</summary>
         public static string ShareText(string roomCode, string hostName) =>
-            $"{hostName} invited you to a Mini Football Rivals match!\nTap to join: {Make(roomCode)}\nOr enter room code {RoomCode.Normalize(roomCode)} in Play with Friends.";
+            $"{hostName} invited you to a Goal Rush Arena match!\nTap to join: {Make(roomCode)}\nOr enter room code {RoomCode.Normalize(roomCode)} in Play with Friends.";
     }
 }

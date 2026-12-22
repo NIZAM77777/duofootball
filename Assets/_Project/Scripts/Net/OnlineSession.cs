@@ -3,14 +3,17 @@ using System.Collections;
 using System.Threading.Tasks;
 using MFR.Core;
 using MFR.Core.Net;
+#if MFR_ONLINE
 using Unity.Services.Multiplayer;
+#endif
 using UnityEngine;
 
 namespace MFR.Net
 {
     /// <summary>
     /// Runs an online room for the lifetime of the app: hosts (server + the host's own player in-process) or joins,
-    /// over Unity Sessions/Relay when online services are available, otherwise over the local Wi-Fi.
+    /// over Unity Sessions/Relay when online services are available, otherwise over the local Wi-Fi. In the web
+    /// build, friends' browsers connect straight to the host's browser over WebRTC (<see cref="WebPeer"/>).
     /// </summary>
     public sealed class OnlineSession : MonoBehaviour
     {
@@ -36,23 +39,41 @@ namespace MFR.Net
         public event Action<string> Ended;
 
         public string PlayerName = "Player";
+
+        /// <summary>Uses a portal username (CrazyGames) for rooms joined from now on.</summary>
+        public void SetPlayerName(string name)
+        {
+            if (!string.IsNullOrWhiteSpace(name)) PlayerName = name.Trim();
+        }
         public long Token;
         public Loadout Loadout;
         public int Rating = 1000;
 
         private LoopbackHub _localHub;
+#if MFR_ONLINE
         private NgoServerLink _ngoServer;
         private NgoClientLink _ngoClient;
+        private ISession _ugs;
+#endif
+        private WebPeerServerLink _webServer;
+        private bool _everConnected;
         private LanDiscovery _lan;
         private LanDiscovery _search;
-        private ISession _ugs;
         private bool _leaving;
         private int _reconnects;
         private bool _searching;
         /// <summary>Bumped on every shutdown so work that was awaiting can tell it was cancelled.</summary>
         private int _generation;
 
-        public const float QuickAutoStartSeconds = 15f;
+        public const float QuickAutoStartSeconds = 10f;
+
+        /// <summary>The web build plays browser to browser; the app uses Sessions/Relay or the local Wi-Fi.</summary>
+        public static bool IsWebBuild =>
+#if UNITY_WEBGL && !UNITY_EDITOR
+            true;
+#else
+            false;
+#endif
 
         public static OnlineSession Ensure()
         {
@@ -83,6 +104,14 @@ namespace MFR.Net
             SetStatus("Creating room…");
             int gen = _generation;
             string code = RoomCode.New(new System.Random(Environment.TickCount));
+            if (IsWebBuild)
+            {
+                try { await HostWeb(mode, minutes, code, gen); }
+                catch (Exception e) { Fail("Couldn't create a room: " + e.Message); }
+                finally { Busy = false; Changed?.Invoke(); }
+                return;
+            }
+#if MFR_ONLINE
             bool online = await OnlineServices.InitAsync();
             if (gen != _generation) { Busy = false; return; }
             try
@@ -115,6 +144,38 @@ namespace MFR.Net
                 Fail("Couldn't create a room: " + e.Message);
             }
             finally { Busy = false; Changed?.Invoke(); }
+#else
+            Busy = false;
+            Fail("Online rooms need the app.");
+#endif
+        }
+
+        /// <summary>Web build: list this browser as the room (a new code if that one is somehow taken).</summary>
+        private async Task HostWeb(MatchMode mode, int minutes, string code, int gen)
+        {
+            var rng = new System.Random(Environment.TickCount ^ 0x5bd1e995);
+            for (int attempt = 0; attempt < 4; attempt++)
+            {
+                var link = WebPeer.Host(code);
+                float until = Time.realtimeSinceStartup + 12f;
+                while (WebPeer.Hosting == WebPeer.HostState.Opening && Time.realtimeSinceStartup < until)
+                {
+                    await Task.Yield();
+                    if (gen != _generation) { WebPeer.Close(); return; }
+                }
+                if (WebPeer.Hosting == WebPeer.HostState.Ready)
+                {
+                    _webServer = link;
+                    OverInternet = true;
+                    StartHosting(mode, minutes, code);
+                    SetStatus("Room ready");
+                    return;
+                }
+                if (WebPeer.Hosting != WebPeer.HostState.IdTaken) break;
+                code = RoomCode.New(rng);
+            }
+            WebPeer.Close();
+            Fail("Couldn't open an online room. Check your internet connection and try again.");
         }
 
         /// <summary>Joins a friend's room by its code (or, on the same Wi-Fi, by the host's address).</summary>
@@ -128,6 +189,13 @@ namespace MFR.Net
             try
             {
                 int gen = _generation;
+                if (IsWebBuild)
+                {
+                    OverInternet = true;
+                    StartClient(WebPeer.NewClient(code), code);
+                    return;
+                }
+#if MFR_ONLINE
                 if (LooksLikeAddress(typed))
                 {
                     JoinLan(typed.Trim(), NgoNetwork.DefaultPort, "");
@@ -152,6 +220,9 @@ namespace MFR.Net
                     if (room.HasValue) JoinLan(room.Value.Address, room.Value.GamePort, room.Value.Code);
                     else Fail("No room " + code + " found. Check the code and that you're on the same Wi-Fi.");
                 }));
+#else
+                if (gen == _generation) Fail("Online rooms need the app.");
+#endif
             }
             catch (Exception e)
             {
@@ -170,6 +241,7 @@ namespace MFR.Net
             try
             {
                 int gen = _generation;
+#if MFR_ONLINE
                 if (await OnlineServices.InitAsync())
                 {
                     var found = await OnlineServices.QuickJoinAsync(mode);
@@ -191,6 +263,10 @@ namespace MFR.Net
                     if (room.HasValue) JoinLan(room.Value.Address, room.Value.GamePort, room.Value.Code);
                     else Host(mode, 3);
                 }));
+#else
+                await Task.Yield();
+                if (gen == _generation) Fail("Quick match needs the app.");
+#endif
             }
             catch (Exception e)
             {
@@ -226,12 +302,14 @@ namespace MFR.Net
             done(null);
         }
 
+#if MFR_ONLINE
         private void JoinLan(string address, ushort port, string code)
         {
             OverInternet = false;
             HostAddress = address;
             StartClient(new NgoClientLink(() => NgoNetwork.StartLanClient(address, port)), code);
         }
+#endif
 
         // ---------------------------------------------------------------- wiring
 
@@ -240,23 +318,29 @@ namespace MFR.Net
             var composite = new CompositeServerLink();
             _localHub = new LoopbackHub(0f, 0f, Environment.TickCount);
             composite.Add(_localHub.Server);
+#if MFR_ONLINE
             if (NgoNetwork.Manager != null && NgoNetwork.Manager.IsServer)
             {
                 _ngoServer = new NgoServerLink(NgoNetwork.Manager);
                 composite.Add(_ngoServer);
             }
+#endif
+            if (_webServer != null) composite.Add(_webServer);
             Server = new ServerSession(composite, mode, minutes, Environment.TickCount, code);
             Server.LobbyChanged += () => Changed?.Invoke();
             RoomCodeShown = code;
-            HostAddress = LanDiscovery.LocalAddress();
+            HostAddress = IsWebBuild ? "" : LanDiscovery.LocalAddress();
             Current = Role.Host;
             AutoStartIn = mode == MatchMode.Friends ? -1f : QuickAutoStartSeconds;
             AttachClient(new ClientSession(_localHub.NewClient(), PlayerName, Token, Loadout, Rating, code));
         }
 
-        private void StartClient(NgoClientLink link, string code)
+        private void StartClient(IClientLink link, string code)
         {
-            _ngoClient = link;
+#if MFR_ONLINE
+            _ngoClient = link as NgoClientLink;
+#endif
+            _everConnected = false;
             RoomCodeShown = code;
             Current = Role.Client;
             link.Disconnected += OnClientDisconnected;
@@ -270,6 +354,7 @@ namespace MFR.Net
             c.LobbyUpdated += () =>
             {
                 _reconnects = 0;
+                _everConnected = true;
                 if (Status.StartsWith("Connecting") || Status.StartsWith("Reconnecting")) Status = "In the room";
                 Changed?.Invoke();
             };
@@ -289,7 +374,9 @@ namespace MFR.Net
                 StartCoroutine(Reconnect());
                 return;
             }
-            Fail("Lost connection to the host.");
+            Fail(_everConnected ? "Lost connection to the host."
+                : IsWebBuild ? "Couldn't reach your friend's room. It may have closed - ask for a new invite link."
+                : "Couldn't reach the room.");
         }
 
         private IEnumerator Reconnect()
@@ -310,20 +397,23 @@ namespace MFR.Net
         private void Update()
         {
             float dt = Time.unscaledDeltaTime;
+            if (IsWebBuild) WebPeer.Pump();
             if (Server != null)
             {
                 Server.Tick(dt);
                 if (AutoStartIn > 0f && !Server.Lobby.InMatch)
                 {
                     AutoStartIn -= dt;
-                    if (Server.Lobby.HumanCount >= 4 || AutoStartIn <= 0f)
+                    if (Server.Lobby.HumanCount >= Server.Lobby.Capacity || AutoStartIn <= 0f)
                     {
                         AutoStartIn = -1f;
                         Server.StartMatch();
                     }
                 }
                 // A room mid-match advertises itself as full so quick-match searchers skip it.
-                _lan?.Broadcast(RoomCodeShown, Server.Lobby.Mode, NgoNetwork.DefaultPort, Server.Lobby.InMatch ? 4 : Server.Lobby.HumanCount);
+#if MFR_ONLINE
+                _lan?.Broadcast(RoomCodeShown, Server.Lobby.Mode, NgoNetwork.DefaultPort, Server.Lobby.InMatch ? Server.Lobby.Capacity : Server.Lobby.HumanCount);
+#endif
             }
             _localHub?.Advance(dt);
             Client?.Tick(dt);
@@ -359,18 +449,26 @@ namespace MFR.Net
             _leaving = true;
             _generation++;
             _searching = false;
-            bool hadRemotes = _ngoServer != null;
+#if MFR_ONLINE
+            bool hadRemotes = _ngoServer != null || _webServer != null;
+#else
+            bool hadRemotes = _webServer != null;
+#endif
+            bool web = IsWebBuild;
             try { Server?.CloseRoom(); } catch (Exception) { }
             try { Client?.Leave(); } catch (Exception) { }
             _search?.Dispose();
             _search = null;
+#if MFR_ONLINE
             _ngoServer?.Dispose();
             _ngoClient?.Dispose();
-            _lan?.Dispose();
             var ugs = _ugs;
             _ugs = null;
             _ngoServer = null;
             _ngoClient = null;
+#endif
+            _lan?.Dispose();
+            _webServer = null;
             _lan = null;
             _localHub = null;
             Server = null;
@@ -386,17 +484,34 @@ namespace MFR.Net
             if (hadRemotes)
             {
                 // Give "room closed" a moment to reach the players, unless a new room needs the network first.
-                await System.Threading.Tasks.Task.Delay(250);
-                if (!Active && !Busy) NgoNetwork.Shutdown();
+                await DelayRealtime(0.25f);
+                if (!Active && !Busy) CloseTransport(web);
             }
-            else NgoNetwork.Shutdown();
+            else CloseTransport(web);
+#if MFR_ONLINE
             if (ugs != null)
             {
                 try { await ugs.LeaveAsync(); } catch (Exception) { }
             }
+#endif
+        }
+
+        private static void CloseTransport(bool web)
+        {
+            if (web) WebPeer.Close();
+#if MFR_ONLINE
+            else NgoNetwork.Shutdown();
+#endif
         }
 
         private void OnApplicationQuit() => Shutdown("");
+
+        /// <summary>Task.Delay needs threads, which browsers don't give Unity: wait on frames instead.</summary>
+        private static async Task DelayRealtime(float seconds)
+        {
+            float until = Time.realtimeSinceStartup + seconds;
+            while (Time.realtimeSinceStartup < until) await Task.Yield();
+        }
 
         /// <summary>An IPv4 address typed instead of a room code (all-digit codes are not addresses).</summary>
         public static bool LooksLikeAddress(string typed)

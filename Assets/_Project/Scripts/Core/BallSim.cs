@@ -51,8 +51,6 @@ namespace MFR.Core
             return result;
         }
 
-        private bool Grounded(MatchConfig c) => Position.Y <= c.BallRadius + 1e-4f && Velocity.Y == 0f;
-
         private void SubStep(float h, PitchGeometry g, MatchConfig c, IReadOnlyList<CircleBody> players, ref BallStepResult result)
         {
             float r = c.BallRadius;

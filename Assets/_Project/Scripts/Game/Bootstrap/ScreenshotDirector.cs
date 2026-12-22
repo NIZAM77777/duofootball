@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections;
 using System.IO;
 using UnityEngine;
@@ -57,11 +57,39 @@ namespace MFR.Game
                 Application.Quit();
                 yield break;
             }
+            // The first-launch walkthrough: welcome, pass & shoot, skill moves.
+            MainMenu.Current?.ShowIntro();
+            yield return new WaitForSecondsRealtime(0.8f);
+            Shot("0a-intro");
+            yield return new WaitForSecondsRealtime(0.4f);
+            var intro = FindFirstObjectByType<IntroTutorial>();
+            intro?.Jump(1);
+            yield return new WaitForSecondsRealtime(0.8f);
+            Shot("0b-intro-move");
+            yield return new WaitForSecondsRealtime(0.4f);
+            intro?.Jump(3);
+            yield return new WaitForSecondsRealtime(0.8f);
+            Shot("0c-intro-skill");
+            yield return new WaitForSecondsRealtime(0.4f);
+            intro?.Jump(5);
+            yield return new WaitForSecondsRealtime(0.8f);
+            Shot("0d-intro-modes");
+            yield return new WaitForSecondsRealtime(0.4f);
+            intro?.Close();
             yield return new WaitForSecondsRealtime(0.5f);
+            MainMenu.Current?.OpenSettings();
+            yield return new WaitForSecondsRealtime(0.6f);
+            Shot("1b-settings");
+            yield return new WaitForSecondsRealtime(0.4f);
+            MainMenu.Current?.OpenHowTo();
+            yield return new WaitForSecondsRealtime(0.6f);
+            Shot("1c-howto");
+            yield return new WaitForSecondsRealtime(0.4f);
             MainMenu.Current?.OpenLocker();
             yield return new WaitForSecondsRealtime(1.0f);
             Shot("2a-locker");
             yield return new WaitForSecondsRealtime(0.4f);
+            if (Platform.OnlineAvailable) {
             MainMenu.Current?.OpenRanked();
             yield return new WaitForSecondsRealtime(1.0f);
             Shot("2b-ranked");
@@ -78,11 +106,32 @@ namespace MFR.Game
             yield return new WaitForSecondsRealtime(0.4f);
             MFR.Net.OnlineSession.Instance?.Leave();
             yield return new WaitForSecondsRealtime(0.5f);
+            }
             MainMenu.Current?.OpenPractice();
             yield return new WaitForSecondsRealtime(0.5f);
             Shot("2-practice-setup");
             yield return new WaitForSecondsRealtime(0.4f);
-            PracticeMatchController.OverrideSeconds = 60f;
+            MainMenu.Current?.OpenCup();
+            yield return new WaitForSecondsRealtime(0.5f);
+            Shot("2e-cup");
+            yield return new WaitForSecondsRealtime(0.4f);
+            // The guided tutorial: first lesson, a middle one, and the finish card.
+            SceneFlow.ToTutorial();
+            yield return new WaitForSecondsRealtime(5.5f);
+            Shot("3a-tutorial");
+            yield return new WaitForSecondsRealtime(0.4f);
+            PracticeMatchController.Current?.Tutorial?.Jump(3);
+            yield return new WaitForSecondsRealtime(1.2f);
+            Shot("3b-tutorial-skill");
+            yield return new WaitForSecondsRealtime(0.4f);
+            PracticeMatchController.Current?.Tutorial?.Jump(6);
+            yield return new WaitForSecondsRealtime(1.2f);
+            Shot("3c-tutorial-done");
+            yield return new WaitForSecondsRealtime(0.4f);
+
+            // A 4v4 match with keepers.
+            PracticeMatchController.OverrideSeconds = 25f;
+            PracticeMatchController.OverrideTeamSize = 4;
             SceneFlow.ToPractice();
             yield return new WaitForSecondsRealtime(1.2f);
             Shot("3-countdown");
@@ -97,8 +146,27 @@ namespace MFR.Game
             var m = PracticeMatchController.Current;
             if (m != null)
             {
+                // A sliding tackle on the run.
+                var me = m.Sim.Players[m.Switcher.ControlledId];
+                if (m.Sim.Possession.OwnerId == me.Id) m.Sim.Possession.Reset();
+                me.Vel = me.Facing * 7f;
+                m.Hud.Input.Assembler.PressTackle();
+                yield return new WaitForSecondsRealtime(0.22f);
+                Shot("5b-slide");
+                yield return new WaitForSecondsRealtime(1.2f);
+                // A rainbow flick.
+                me = m.Sim.Players[m.Switcher.ControlledId];
+                m.Sim.Possession.GiveTo(me.Id);
+                yield return new WaitForSecondsRealtime(0.2f);
+                m.Hud.Input.Assembler.PressSkill();
+                yield return new WaitForSecondsRealtime(0.35f);
+                Shot("5c-rainbow");
+                yield return new WaitForSecondsRealtime(1.0f);
+                // A shot past a keeper caught off his line.
+                float hl = m.Sim.Geometry.HalfLength;
+                m.Sim.Players[MFR.Core.Squad.RedKeeper].Pos = new System.Numerics.Vector2(hl - 4f, -6f);
                 m.Sim.Possession.Reset();
-                m.Sim.Ball.Place(new System.Numerics.Vector3(17f, 0.22f, 0.8f));
+                m.Sim.Ball.Place(new System.Numerics.Vector3(hl - 3f, 0.22f, 0.8f));
                 m.Sim.Ball.Kick(new System.Numerics.Vector3(26f, 1.2f, 0f));
             }
             yield return new WaitForSecondsRealtime(0.5f);
@@ -112,7 +180,7 @@ namespace MFR.Game
             Shot("8-pause");
             yield return new WaitForSecondsRealtime(0.4f);
             m?.Pause.Close();
-            yield return new WaitForSecondsRealtime(62f);
+            yield return new WaitForSecondsRealtime(60f);
             Shot("9-results");
             yield return new WaitForSecondsRealtime(0.4f);
             yield return new WaitForSecondsRealtime(0.5f);

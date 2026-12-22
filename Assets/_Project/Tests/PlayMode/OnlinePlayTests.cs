@@ -59,7 +59,9 @@ namespace MFR.Game.Tests
             Assert.That(s.OverInternet, Is.False, "no cloud link in tests: same-Wi-Fi hosting");
             Assert.That(RoomCode.IsValid(s.RoomCodeShown), Is.True);
             Assert.That(s.Client.LobbyState.Slots[0].Occupied, Is.True);
+#if MFR_ONLINE
             Assert.That(Unity.Netcode.NetworkManager.Singleton.IsServer, Is.True, "Netcode server listening for friends");
+#endif
 
             s.Client.SetReady(true);
             yield return Until(() => s.Server.Lobby.CanStart, 3f);
